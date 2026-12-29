@@ -14,7 +14,12 @@ struct TabSwitcherView: View {
 
     private var columns: [GridItem] {
         let count = horizontalSizeClass == .regular ? 4 : 2
-        return Array(repeating: GridItem(.flexible(), spacing: 14), count: count)
+        let spacing: CGFloat = horizontalSizeClass == .regular ? 14 : 12
+        return Array(repeating: GridItem(.flexible(), spacing: spacing), count: count)
+    }
+
+    private var isCompact: Bool {
+        horizontalSizeClass != .regular
     }
 
     private var filteredTabs: [BrowserTab] {
@@ -44,10 +49,17 @@ struct TabSwitcherView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                topBar
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 14)
+                if isCompact {
+                    compactTopBar
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
+                        .padding(.bottom, 10)
+                } else {
+                    topBar
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
+                        .padding(.bottom, 14)
+                }
 
                 if isSearching {
                     HStack(spacing: 8) {
@@ -68,8 +80,8 @@ struct TabSwitcherView: View {
                     .padding(.vertical, 9)
                     .liquidGlassCapsule(tint: activeAccent, tintOpacity: 0.06)
                     .frame(maxWidth: 420)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, isCompact ? 12 : 16)
+                    .padding(.bottom, 10)
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
@@ -79,19 +91,26 @@ struct TabSwitcherView: View {
                     Spacer()
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: columns, spacing: 16) {
+                        LazyVGrid(columns: columns, spacing: isCompact ? 12 : 16) {
                             ForEach(filteredTabs) { tab in
                                 tabCard(tab)
                             }
                         }
-                        .padding(.horizontal, 18)
+                        .padding(.horizontal, isCompact ? 12 : 18)
                         .padding(.top, 4)
-                        .padding(.bottom, 32)
+                        .padding(.bottom, isCompact ? 16 : 32)
                     }
                 }
 
                 if !model.recentlyClosed.isEmpty && selectedMode == .normal {
                     recentlyClosedStrip
+                }
+
+                if isCompact {
+                    compactBottomBar
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 10)
                 }
             }
         }
@@ -128,7 +147,84 @@ struct TabSwitcherView: View {
         }
     }
 
-    // MARK: - Top Bar (Trash | Mode Pill | Search + New Tab + Done)
+    // MARK: - Compact (iPhone / Mobile) Top & Bottom Bars
+
+    private var compactTopBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 2) {
+                modePillSegment(mode: .normal, label: nil, countBadge: normalTabCount)
+                modePillSegment(mode: .incognito, label: "Private", countBadge: nil)
+                modePillSegment(mode: .parrotMax, label: "Parrot", countBadge: nil)
+            }
+            .padding(3)
+            .liquidGlassCapsule(tint: activeAccent, tintOpacity: 0.05)
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isSearching.toggle()
+                    if !isSearching { searchQuery = "" }
+                }
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(isSearching ? activeAccent : .primary)
+                    .frame(width: 36, height: 36)
+                    .liquidGlassCapsule(tint: isSearching ? activeAccent : .clear, tintOpacity: isSearching ? 0.14 : 0.04)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var compactBottomBar: some View {
+        HStack {
+            Button {
+                confirmCloseAll = true
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 42, height: 42)
+                    .liquidGlassCapsule()
+            }
+            .buttonStyle(.plain)
+            .disabled(filteredTabs.isEmpty && model.recentlyClosed.isEmpty)
+
+            Spacer()
+
+            Button {
+                _ = model.createTab(mode: selectedMode, url: nil, select: true)
+                dismiss()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text("New Tab")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 18)
+                .frame(height: 42)
+                .liquidGlassCapsule(tint: activeAccent, tintOpacity: 0.08)
+            }
+            .buttonStyle(.plain)
+
+            Spacer()
+
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 42, height: 42)
+                    .background(activeAccent, in: Circle())
+                    .shadow(color: activeAccent.opacity(0.35), radius: 8, y: 2)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - Regular (iPad) Top Bar (Trash | Mode Pill | Search + New Tab + Done)
 
     private var topBar: some View {
         HStack(spacing: 10) {
@@ -240,8 +336,8 @@ struct TabSwitcherView: View {
                     }
                 }
             }
-            .frame(minWidth: horizontalSizeClass == .regular ? 88 : 66, minHeight: 30)
-            .padding(.horizontal, 10)
+            .frame(minWidth: isCompact ? 56 : 88, minHeight: 30)
+            .padding(.horizontal, isCompact ? 8 : 10)
             .background {
                 if isSelected {
                     Capsule()

@@ -22,7 +22,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     @Published var faviconURL: URL?
     @Published var isChromeCollapsed: Bool = false
     @Published var chromeCollapseProgress: CGFloat = 0
-    @Published var isInVideoFullscreen: Bool = false
+    @Published var isInWebFullscreen: Bool = false
     @Published var zoomLevel: Double
     @Published var contentMode: SiteContentMode
     @Published var readerModeEnabled: Bool = false
@@ -164,9 +164,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 }
             },
             webView.observe(\.fullscreenState, options: [.new]) { [weak self] view, _ in
-                let inFS = (view.fullscreenState == .enteringFullscreen || view.fullscreenState == .inFullscreen)
                 Task { @MainActor in
-                    self?.isInVideoFullscreen = inFS
+                    self?.isInWebFullscreen = (view.fullscreenState != .notInFullscreen)
                 }
             }
         ]
@@ -248,7 +247,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
     nonisolated func scrollViewDidScroll(_ scrollView: UIScrollView) {
         MainActor.assumeIsolated {
-            guard !self.isInVideoFullscreen else { return }
+            guard self.webView.fullscreenState == .notInFullscreen else { return }
             let offsetY = scrollView.contentOffset.y
             let contentHeight = scrollView.contentSize.height
             let frameHeight = scrollView.bounds.height

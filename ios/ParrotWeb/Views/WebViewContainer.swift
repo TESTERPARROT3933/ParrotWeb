@@ -2,45 +2,54 @@ import SwiftUI
 import UIKit
 import WebKit
 
-struct WebViewRepresentable: UIViewControllerRepresentable {
+struct WebViewRepresentable: UIViewRepresentable {
     let tab: BrowserTab
 
-    func makeUIViewController(context: Context) -> WebViewHostViewController {
-        let vc = WebViewHostViewController()
-        vc.attach(webView: tab.webView)
-        return vc
+    func makeUIView(context: Context) -> WebViewHostContainer {
+        let container = WebViewHostContainer()
+        container.attach(webView: tab.webView)
+        return container
     }
 
-    func updateUIViewController(_ uiViewController: WebViewHostViewController, context: Context) {
-        uiViewController.attach(webView: tab.webView)
+    func updateUIView(_ uiView: WebViewHostContainer, context: Context) {
+        uiView.attach(webView: tab.webView)
     }
 }
 
-final class WebViewHostViewController: UIViewController {
+final class WebViewHostContainer: UIView {
     private weak var currentWebView: WKWebView?
 
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .systemBackground
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 
     func attach(webView: WKWebView) {
-        loadViewIfNeeded()
-        if currentWebView === webView && webView.superview === view {
+        // CRITICAL: Never reparent a WKWebView while WebKit is entering/in/exiting HTML5 Element Fullscreen
+        // (e.g. Desktop YouTube fullscreen), otherwise ripping it from WebKit's fullscreen controller blanks the video!
+        if webView.fullscreenState != .notInFullscreen {
+            currentWebView = webView
             return
         }
-        for subview in view.subviews where subview !== webView {
+        if currentWebView === webView && webView.superview === self {
+            return
+        }
+        for subview in subviews where subview !== webView {
             subview.removeFromSuperview()
         }
-        if webView.superview !== view {
+        if webView.superview !== self {
             webView.removeFromSuperview()
             webView.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(webView)
+            addSubview(webView)
             NSLayoutConstraint.activate([
-                webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                webView.topAnchor.constraint(equalTo: view.topAnchor),
-                webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+                webView.leadingAnchor.constraint(equalTo: leadingAnchor),
+                webView.trailingAnchor.constraint(equalTo: trailingAnchor),
+                webView.topAnchor.constraint(equalTo: topAnchor),
+                webView.bottomAnchor.constraint(equalTo: bottomAnchor)
             ])
         }
         currentWebView = webView
