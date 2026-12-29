@@ -2,48 +2,45 @@ import SwiftUI
 import UIKit
 import WebKit
 
-struct WebViewRepresentable: UIViewRepresentable {
+struct WebViewRepresentable: UIViewControllerRepresentable {
     let tab: BrowserTab
 
-    func makeUIView(context: Context) -> WebViewHostContainer {
-        let container = WebViewHostContainer()
-        container.attach(webView: tab.webView)
-        return container
+    func makeUIViewController(context: Context) -> WebViewHostViewController {
+        let vc = WebViewHostViewController()
+        vc.attach(webView: tab.webView)
+        return vc
     }
 
-    func updateUIView(_ uiView: WebViewHostContainer, context: Context) {
-        uiView.attach(webView: tab.webView)
+    func updateUIViewController(_ uiViewController: WebViewHostViewController, context: Context) {
+        uiViewController.attach(webView: tab.webView)
     }
 }
 
-final class WebViewHostContainer: UIView {
+final class WebViewHostViewController: UIViewController {
     private weak var currentWebView: WKWebView?
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .systemBackground
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
     }
 
     func attach(webView: WKWebView) {
-        if currentWebView === webView && webView.superview === self {
+        loadViewIfNeeded()
+        if currentWebView === webView && webView.superview === view {
             return
         }
-        for subview in subviews where subview !== webView {
+        for subview in view.subviews where subview !== webView {
             subview.removeFromSuperview()
         }
-        if webView.superview !== self {
+        if webView.superview !== view {
             webView.removeFromSuperview()
             webView.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(webView)
+            view.addSubview(webView)
             NSLayoutConstraint.activate([
-                webView.leadingAnchor.constraint(equalTo: leadingAnchor),
-                webView.trailingAnchor.constraint(equalTo: trailingAnchor),
-                webView.topAnchor.constraint(equalTo: topAnchor),
-                webView.bottomAnchor.constraint(equalTo: bottomAnchor)
+                webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                webView.topAnchor.constraint(equalTo: view.topAnchor),
+                webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
             ])
         }
         currentWebView = webView

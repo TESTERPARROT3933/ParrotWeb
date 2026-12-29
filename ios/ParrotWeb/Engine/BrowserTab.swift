@@ -22,6 +22,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     @Published var faviconURL: URL?
     @Published var isChromeCollapsed: Bool = false
     @Published var chromeCollapseProgress: CGFloat = 0
+    @Published var isInVideoFullscreen: Bool = false
     @Published var zoomLevel: Double
     @Published var contentMode: SiteContentMode
     @Published var readerModeEnabled: Bool = false
@@ -82,6 +83,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         config.allowsInlineMediaPlayback = true
         config.allowsPictureInPictureMediaPlayback = true
         config.allowsAirPlayForMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.isElementFullscreenEnabled = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
@@ -159,6 +161,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
                 Task { @MainActor in
                     self?.estimatedProgress = view.estimatedProgress
+                }
+            },
+            webView.observe(\.fullscreenState, options: [.new]) { [weak self] view, _ in
+                let inFS = (view.fullscreenState == .enteringFullscreen || view.fullscreenState == .inFullscreen)
+                Task { @MainActor in
+                    self?.isInVideoFullscreen = inFS
                 }
             }
         ]
@@ -240,6 +248,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
     nonisolated func scrollViewDidScroll(_ scrollView: UIScrollView) {
         MainActor.assumeIsolated {
+            guard !self.isInVideoFullscreen else { return }
             let offsetY = scrollView.contentOffset.y
             let contentHeight = scrollView.contentSize.height
             let frameHeight = scrollView.bounds.height
