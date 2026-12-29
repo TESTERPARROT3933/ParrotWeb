@@ -80,6 +80,7 @@
 		A30000280000000000000001 /* SendTabService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendTabService.swift; sourceTree = "<group>"; };
 		A30000290000000000000001 /* SendTabSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendTabSheet.swift; sourceTree = "<group>"; };
 		A30000260000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A30000300000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B30000000000000000000001 /* ParrotWebTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ParrotWebTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B30000010000000000000001 /* ParrotWebTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParrotWebTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -199,6 +200,7 @@
 			isa = PBXGroup;
 			children = (
 				A30000260000000000000001 /* Assets.xcassets */,
+				A30000300000000000000001 /* Info.plist */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -418,6 +420,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ParrotWeb/Resources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = ParrotWeb;
 				INFOPLIST_KEY_NSCameraUsageDescription = "ParrotWeb uses the camera to scan QR codes and support website video calls.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "ParrotWeb uses Face ID to protect your encrypted Password Vault.";
@@ -453,6 +456,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ParrotWeb/Resources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = ParrotWeb;
 				INFOPLIST_KEY_NSCameraUsageDescription = "ParrotWeb uses the camera to scan QR codes and support website video calls.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "ParrotWeb uses Face ID to protect your encrypted Password Vault.";

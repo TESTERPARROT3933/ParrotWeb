@@ -35,7 +35,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     let webView: WKWebView
     private var observations: [NSKeyValueObservation] = []
     private weak var refreshControl: UIRefreshControl?
-    private var lastScrollOffsetY: CGFloat = 0
+    private var lastScrollY: CGFloat = 0
+    private var dragStartOffsetY: CGFloat = 0
     private var isUserActivelyDragging: Bool = false
     private var lastTouchedImageURL: URL?
     private var lastTouchedImageAt: Date = .distantPast
@@ -44,8 +45,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     var onOpenNewTab: ((URL, BrowsingMode) -> Void)?
     var onOpenPopupWebView: ((WKWebView) -> Void)?
     var onClosePopupWebView: ((WKWebView) -> Void)?
+    var onImageTapped: ((URL, String) -> Void)?
     var onContextAction: ((ContextMenuAction) -> Void)?
-    var onImageTapped: ((TappedImageInfo) -> Void)?
     var onDidCommitNavigation: ((BrowserTab, URL, String) -> Void)?
     var onJSAlert: ((JSAlertRequest) -> Void)?
     var onPermissionPrompt: ((PermissionPromptRequest) -> Void)?
@@ -163,9 +164,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     @objc private func handlePullToRefresh() {
-        let scrollView = webView.scrollView
-        if scrollView.zoomScale != scrollView.minimumZoomScale {
-            scrollView.setZoomScale(scrollView.minimumZoomScale, animated: true)
+        let sv = webView.scrollView
+        if sv.zoomScale != sv.minimumZoomScale {
+            sv.setZoomScale(sv.minimumZoomScale, animated: true)
         }
         reload()
     }
@@ -203,7 +204,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     nonisolated func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         let startY = scrollView.contentOffset.y
         Task { @MainActor in
-            self.lastScrollOffsetY = startY
+            self.dragStartOffsetY = startY
+            self.lastScrollY = startY
             self.isUserActivelyDragging = true
         }
     }
@@ -230,50 +232,35 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         let isZooming = scrollView.isZooming || scrollView.isZoomBouncing
         let translation = scrollView.panGestureRecognizer.translation(in: scrollView)
         Task { @MainActor in
-            guard self.url != nil, contentHeight > frameHeight + 40 else {
+            defer { self.lastScrollY = offsetY }
+            guard self.url != nil, contentHeight > frameHeight + 60 else {
                 if self.isChromeCollapsed { self.isChromeCollapsed = false }
-                self.lastScrollOffsetY = offsetY
                 return
             }
-
-            // Always restore when scrolled back to the very top of the page.
-            if offsetY <= 4 {
+            // Restore when scrolled back to the very top
+            if offsetY <= 8 {
                 if self.isChromeCollapsed { self.isChromeCollapsed = false }
-                self.lastScrollOffsetY = offsetY
                 return
             }
-
-            // Ignore bottom overscroll bounce so the toolbar never flickers at page bottom.
-            let maxOffsetY = max(0, contentHeight - frameHeight)
-            if offsetY >= maxOffsetY - 4 {
-                self.lastScrollOffsetY = offsetY
+            // Ignore bottom overscroll bounce so the toolbar never flickers at page end
+            if offsetY + frameHeight >= contentHeight - 8 {
                 return
             }
-
-            // Only react to an intentional vertical scroll drag — never taps, presses, or pinch-zooms.
-            guard self.isUserActivelyDragging, isDragging, !isZooming else {
-                self.lastScrollOffsetY = offsetY
-                return
-            }
-            guard abs(translation.y) > abs(translation.x) * 1.25 else {
-                self.lastScrollOffsetY = offsetY
-                return
-            }
-
-            let delta = offsetY - self.lastScrollOffsetY
-            // Ignore tiny scroll jitter (< 5pt delta).
+            // Only react to active vertical user scroll drags (never taps, presses, or pinch-zooms)
+            guard self.isUserActivelyDragging, isDragging, !isZooming else { return }
+            let delta = offsetY - self.lastScrollY
+            // Ignore tiny jitter (< 5pt delta)
             guard abs(delta) >= 5 else { return }
+            guard abs(translation.y) > abs(translation.x) * 1.3 else { return }
 
-            if delta > 0 && offsetY > 24 {
-                if !self.isChromeCollapsed {
-                    self.isChromeCollapsed = true
-                }
-            } else if delta < 0 {
-                if self.isChromeCollapsed {
-                    self.isChromeCollapsed = false
-                }
+            let dragDelta = offsetY - self.dragStartOffsetY
+            if delta > 0 && dragDelta > 28 && offsetY > 24 && !self.isChromeCollapsed {
+                self.isChromeCollapsed = true
+                self.dragStartOffsetY = offsetY
+            } else if delta < 0 && dragDelta < -20 && self.isChromeCollapsed {
+                self.isChromeCollapsed = false
+                self.dragStartOffsetY = offsetY
             }
-            self.lastScrollOffsetY = offsetY
         }
     }
 
@@ -531,7 +518,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         } else if type == "imageTapped", let urlString = body["url"] as? String, let parsed = URL(string: urlString) {
             let alt = (body["alt"] as? String) ?? ""
             Task { @MainActor in
-                self.onImageTapped?(TappedImageInfo(url: parsed, alt: alt))
+                self.onImageTapped?(parsed, alt)
             }
         }
     }

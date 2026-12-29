@@ -77,10 +77,9 @@ struct NewTabHomeView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 18)
                     .padding(.vertical, 13)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 15))
-                    .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
+                    .liquidGlassCapsule(tint: modeTint, tintOpacity: 0.08)
                     .frame(maxWidth: 540)
                     .padding(.horizontal, 20)
 
@@ -124,9 +123,8 @@ struct NewTabHomeView: View {
                                             .lineLimit(1)
                                     }
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                    .background(Color.black.opacity(0.2), in: RoundedRectangle(cornerRadius: 14))
-                                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75))
+                                    .padding(.vertical, 11)
+                                    .liquidGlass(cornerRadius: 16, tint: modeTint, tintOpacity: 0.05)
                                 }
                                 .buttonStyle(.plain)
                                 .contextMenu {

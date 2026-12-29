@@ -20,16 +20,13 @@ struct IPhoneBrowserShell: View {
             if settings.compactBarPosition == .top {
                 VStack(spacing: 0) {
                     if isCollapsed, let tab = model.activeTab {
-                        collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
                     } else {
                         compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                            .transition(.opacity)
                     }
                 }
-                .background(chromeBg)
                 .clipped()
-                .animation(settings.reducedMotion ? nil : .easeInOut(duration: 0.24), value: isCollapsed)
+                .background(.ultraThinMaterial)
                 Divider()
             }
 
@@ -41,25 +38,17 @@ struct IPhoneBrowserShell: View {
                 Divider()
                 VStack(spacing: 0) {
                     if isCollapsed, let tab = model.activeTab {
-                        collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
                     } else {
                         compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                            .transition(.opacity)
                     }
                 }
-                .background(chromeBg)
                 .clipped()
-                .animation(settings.reducedMotion ? nil : .easeInOut(duration: 0.24), value: isCollapsed)
+                .background(.ultraThinMaterial)
             }
         }
         .background(chromeBg.ignoresSafeArea())
-        .onChange(of: isOmniboxFocused) { _, focused in
-            if focused {
-                model.isFullscreenChromeHidden = false
-                model.activeTab?.expandChrome()
-            }
-        }
+        .animation(settings.reducedMotion ? nil : .easeInOut(duration: 0.24), value: isCollapsed)
         .onChange(of: model.shouldFocusOmnibox) { _, shouldFocus in
             if shouldFocus {
                 model.isFullscreenChromeHidden = false
@@ -70,7 +59,7 @@ struct IPhoneBrowserShell: View {
         }
     }
 
-    private func collapsedDomainBar(tab: BrowserTab, mode: BrowsingMode, modeTint: Color, chromeBg: Color) -> some View {
+    private func collapsedDomainBar(tab: BrowserTab, mode: BrowsingMode, modeTint: Color) -> some View {
         HStack {
             Spacer()
             Button {
@@ -87,15 +76,13 @@ struct IPhoneBrowserShell: View {
                         .environment(\.layoutDirection, .leftToRight)
                 }
                 .padding(.horizontal, 14)
-                .padding(.vertical, 4)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+                .padding(.vertical, 5)
+                .liquidGlassCapsule(tint: modeTint, tintOpacity: 0.06)
             }
             .buttonStyle(.plain)
             Spacer()
         }
-        .padding(.vertical, 4)
-        .background(chromeBg)
+        .padding(.vertical, 5)
     }
 
     private func compactChrome(mode: BrowsingMode, modeTint: Color, chromeBg: Color) -> some View {
@@ -167,10 +154,9 @@ struct IPhoneBrowserShell: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(isOmniboxFocused ? 0.25 : 0.08), lineWidth: 1))
+            .liquidGlassCapsule(tint: isOmniboxFocused ? modeTint : .clear, tintOpacity: isOmniboxFocused ? 0.1 : 0.03)
             .contextMenu {
                 Button {
                     _ = model.pasteAndGo()

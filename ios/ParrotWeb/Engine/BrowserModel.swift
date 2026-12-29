@@ -38,7 +38,8 @@ final class BrowserModel: ObservableObject {
 
     @Published var activeSheet: AppSheet?
     @Published var activePopupWebView: WKWebView?
-    @Published var tappedImage: TappedImageInfo?
+    @Published var tappedImageURL: URL?
+    @Published var tappedImageAlt: String = ""
     @Published var jsAlert: JSAlertRequest?
     @Published var permissionPrompt: PermissionPromptRequest?
     @Published var shareItems: [Any]?
@@ -241,6 +242,10 @@ final class BrowserModel: ObservableObject {
                 self?.activePopupWebView = nil
             }
         }
+        tab.onImageTapped = { [weak self] imageURL, alt in
+            self?.tappedImageURL = imageURL
+            self?.tappedImageAlt = alt
+        }
         tab.onJSAlert = { [weak self] alert in
             self?.jsAlert = alert
         }
@@ -259,9 +264,6 @@ final class BrowserModel: ObservableObject {
         }
         tab.onContextAction = { [weak self] action in
             self?.handleContextMenuAction(action)
-        }
-        tab.onImageTapped = { [weak self] info in
-            self?.tappedImage = info
         }
 
         return tab

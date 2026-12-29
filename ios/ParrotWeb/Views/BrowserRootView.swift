@@ -26,7 +26,7 @@ struct BrowserRootView: View {
                 }
             }
 
-            // Incoming Send Tab banner
+            // Incoming Send Tab banner (Liquid Glass)
             VStack {
                 if let incoming = sendTabService.incomingTab {
                     HStack(spacing: 12) {
@@ -61,9 +61,7 @@ struct BrowserRootView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
-                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+                    .liquidGlass(cornerRadius: 18, tint: settings.accentColor, tintOpacity: 0.08)
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
                     .frame(maxWidth: 460)
@@ -72,7 +70,7 @@ struct BrowserRootView: View {
                 Spacer()
             }
 
-            // Bottom Toast
+            // Bottom Toast (Liquid Glass)
             VStack {
                 Spacer()
                 if let toast = model.toastMessage {
@@ -80,8 +78,7 @@ struct BrowserRootView: View {
                         .font(.subheadline.weight(.medium))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                        .liquidGlassCapsule(tint: settings.accentColor, tintOpacity: 0.06)
                         .padding(.bottom, horizontalSizeClass == .regular ? 24 : 84)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
@@ -94,6 +91,42 @@ struct BrowserRootView: View {
             sheetContent(for: sheet)
                 .environment(\.layoutDirection, settings.layoutDirection)
                 .tint(settings.accentColor)
+                .presentationBackground(.ultraThinMaterial)
+                .presentationCornerRadius(28)
+        }
+        .confirmationDialog(
+            model.tappedImageAlt.isEmpty ? (model.tappedImageURL?.host ?? "Image") : model.tappedImageAlt,
+            isPresented: Binding(
+                get: { model.tappedImageURL != nil },
+                set: { if !$0 { model.tappedImageURL = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let imgURL = model.tappedImageURL {
+                Button("Open Image in New Tab") {
+                    model.handleContextMenuAction(.openInNewTab(imgURL))
+                    model.tappedImageURL = nil
+                }
+                Button("Save Image to Photos") {
+                    model.handleContextMenuAction(.saveImage(imgURL))
+                    model.tappedImageURL = nil
+                }
+                Button("Copy Image Address") {
+                    model.handleContextMenuAction(.copyLink(imgURL))
+                    model.tappedImageURL = nil
+                }
+                Button("Share Image Link") {
+                    model.handleContextMenuAction(.shareURL(imgURL))
+                    model.tappedImageURL = nil
+                }
+                Button("Create QR Code") {
+                    model.handleContextMenuAction(.createQRCode(imgURL, model.tappedImageAlt.isEmpty ? "Image" : model.tappedImageAlt))
+                    model.tappedImageURL = nil
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                model.tappedImageURL = nil
+            }
         }
         .sheet(isPresented: Binding(
             get: { model.activePopupWebView != nil },
@@ -173,39 +206,6 @@ struct BrowserRootView: View {
             }
         } message: { req in
             Text("\(req.host) wants to access your \(req.mediaDescription).")
-        }
-        .confirmationDialog(
-            model.tappedImage?.alt.isEmpty == false ? (model.tappedImage?.alt ?? "Image") : (model.tappedImage?.url.host ?? "Image"),
-            isPresented: Binding(
-                get: { model.tappedImage != nil },
-                set: { if !$0 { model.tappedImage = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: model.tappedImage
-        ) { info in
-            Button("Open Image in New Tab") {
-                model.handleContextMenuAction(.openInNewTab(info.url))
-                model.tappedImage = nil
-            }
-            Button("Save Image to Photos") {
-                model.handleContextMenuAction(.saveImage(info.url))
-                model.tappedImage = nil
-            }
-            Button("Copy Image Address") {
-                model.handleContextMenuAction(.copyLink(info.url))
-                model.tappedImage = nil
-            }
-            Button("Share Image Link") {
-                model.handleContextMenuAction(.shareURL(info.url))
-                model.tappedImage = nil
-            }
-            Button("Create QR Code") {
-                model.handleContextMenuAction(.createQRCode(info.url, info.alt.isEmpty ? (info.url.host ?? "Image") : info.alt))
-                model.tappedImage = nil
-            }
-            Button("Cancel", role: .cancel) {
-                model.tappedImage = nil
-            }
         }
     }
 

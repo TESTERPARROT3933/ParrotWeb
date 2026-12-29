@@ -209,12 +209,12 @@ struct TabSwitcherView: View {
             .frame(height: 132)
             .clipped()
         }
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .liquidGlass(cornerRadius: 16, tint: isActive ? tint : .clear, tintOpacity: isActive ? 0.14 : 0.02)
         .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(isActive ? tint : Color.primary.opacity(0.08), lineWidth: isActive ? 2.5 : 0.8)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(isActive ? tint : Color.clear, lineWidth: isActive ? 2.2 : 0)
         )
-        .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
         .onTapGesture {
             model.selectTab(tab)
             dismiss()

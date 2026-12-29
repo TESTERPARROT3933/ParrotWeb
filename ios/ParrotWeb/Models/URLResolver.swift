@@ -24,7 +24,9 @@ struct URLResolver {
             let candidateString: String
             if trimmed.contains("://") {
                 candidateString = trimmed
-            } else if trimmed.lowercased().hasPrefix("localhost") || isIPv4Address(trimmed) {
+            } else if trimmed.lowercased().hasPrefix("localhost")
+                || isIPv4Address(trimmed)
+                || isBracketedIPv6Address(trimmed) {
                 candidateString = "http://\(trimmed)"
             } else {
                 candidateString = "https://\(trimmed)"
@@ -52,10 +54,29 @@ struct URLResolver {
         return result
     }
 
+    static func isPrivateOrLocalHost(_ host: String) -> Bool {
+        let lower = host.lowercased()
+        if lower == "localhost" || lower == "::1" || lower == "[::1]" || lower.hasSuffix(".local") {
+            return true
+        }
+        if isIPv4Address(lower) {
+            let parts = lower.split(separator: ".").compactMap { Int($0) }
+            if parts.count == 4 {
+                if parts[0] == 10 || parts[0] == 127 { return true }
+                if parts[0] == 192 && parts[1] == 168 { return true }
+                if parts[0] == 172 && (16...31).contains(parts[1]) { return true }
+                if parts[0] == 169 && parts[1] == 254 { return true }
+            }
+            // Also keep explicit IPv4 literals on HTTP if user explicitly navigated via HTTP
+            return true
+        }
+        return false
+    }
+
     static func upgradeToHTTPSIfNeeded(_ url: URL) -> URL {
         guard url.scheme?.lowercased() == "http" else { return url }
         let host = (url.host ?? "").lowercased()
-        if host == "localhost" || host == "127.0.0.1" || host.hasSuffix(".local") {
+        if isPrivateOrLocalHost(host) {
             return url
         }
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
@@ -94,7 +115,11 @@ struct URLResolver {
     static func displayHost(for url: URL?) -> String {
         guard let url else { return "" }
         if let host = url.host, !host.isEmpty {
-            return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            let clean = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            if let port = url.port, isIPv4Address(clean) || clean == "localhost" {
+                return "\(clean):\(port)"
+            }
+            return clean
         }
         return url.absoluteString
     }
@@ -108,7 +133,7 @@ struct URLResolver {
         if lower == "localhost" || lower.hasPrefix("localhost:") || lower.hasPrefix("localhost/") {
             return true
         }
-        if isIPv4Address(trimmed) {
+        if isIPv4Address(trimmed) || isBracketedIPv6Address(trimmed) {
             return true
         }
         if trimmed.contains(".") && !trimmed.hasPrefix(".") && !trimmed.hasSuffix(".") {
@@ -134,7 +159,7 @@ struct URLResolver {
         return path.contains("/oauth") || path.contains("/authorize") || path.contains("/auth/login")
     }
 
-    private static func isIPv4Address(_ value: String) -> Bool {
+    static func isIPv4Address(_ value: String) -> Bool {
         let hostOnly = value.split(separator: "/").first.map(String.init) ?? value
         let withoutPort = hostOnly.split(separator: ":").first.map(String.init) ?? hostOnly
         let parts = withoutPort.split(separator: ".")
@@ -145,5 +170,10 @@ struct URLResolver {
             }
             return false
         }
+    }
+
+    static func isBracketedIPv6Address(_ value: String) -> Bool {
+        let hostOnly = value.split(separator: "/").first.map(String.init) ?? value
+        return hostOnly.hasPrefix("[") && hostOnly.contains("]") && hostOnly.contains(":")
     }
 }

@@ -60,28 +60,17 @@ enum PageScripts {
 
       document.addEventListener('click', function(ev) {
         try {
-          var el = ev.target;
-          var img = null;
-          for (var i = 0; i < 3 && el; i++) {
-            if (el.tagName === 'IMG') { img = el; break; }
-            if (el.tagName === 'PICTURE') { img = el.querySelector('img'); break; }
-            el = el.parentElement;
-          }
-          if (!img) return;
-          var src = img.currentSrc || img.src || '';
-          if (!/^https?:/i.test(src)) return;
-          var rect = img.getBoundingClientRect();
+          var target = ev.target;
+          if (!target || target.tagName !== 'IMG') return;
+          var rect = target.getBoundingClientRect();
           if (rect.width < 64 || rect.height < 64) return;
-          if (img.closest('button, [role="button"], input, nav, header')) return;
-          var anchor = img.closest('a[href]');
-          if (anchor) {
-            var href = anchor.getAttribute('href') || '';
-            if (!/\.(png|jpe?g|webp|gif|avif|bmp)(\?|$)/i.test(href)) return;
-          }
+          if (target.closest('a, button, [role="button"], [onclick], input, label')) return;
+          var src = target.currentSrc || target.src;
+          if (!src || !/^https?:/i.test(src)) return;
           window.webkit.messageHandlers.parrotBridge.postMessage({
             type: 'imageTapped',
             url: src,
-            alt: (img.alt || '').slice(0, 120)
+            alt: (target.alt || '').slice(0, 120)
           });
         } catch (e) {}
       }, { capture: false, passive: true });

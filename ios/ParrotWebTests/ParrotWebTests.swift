@@ -60,6 +60,13 @@ final class ParrotWebTests: XCTestCase {
         let local = URL(string: "http://localhost:8080/api")!
         XCTAssertEqual(URLResolver.upgradeToHTTPSIfNeeded(local).scheme, "http")
 
+        let lanIP = URLResolver.resolve(input: "192.168.0.111:45892/health", mode: .normal, searchEngine: .google, httpsOnly: true)
+        XCTAssertEqual(lanIP?.scheme, "http")
+        XCTAssertEqual(lanIP?.absoluteString, "http://192.168.0.111:45892/health")
+
+        let ipv6 = URLResolver.resolve(input: "[::1]:8080", mode: .normal, searchEngine: .google)
+        XCTAssertEqual(ipv6?.scheme, "http")
+
         let remote = URL(string: "http://example.org/page")!
         XCTAssertEqual(URLResolver.upgradeToHTTPSIfNeeded(remote).scheme, "https")
     }
