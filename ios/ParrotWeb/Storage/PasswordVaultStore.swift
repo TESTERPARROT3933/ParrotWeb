@@ -86,7 +86,7 @@ final class PasswordVaultStore: ObservableObject {
         }
     }
 
-    static func generateStrongPassword(length: Int = 20, includeSymbols: Bool = true) -> String {
+    nonisolated static func generateStrongPassword(length: Int = 20, includeSymbols: Bool = true) -> String {
         let letters = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ"
         let digits = "23456789"
         let symbols = "!@#$%^&*-_=+"
