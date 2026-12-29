@@ -1,0 +1,536 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A20000010000000000000001 /* ParrotWebApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000010000000000000001 /* ParrotWebApp.swift */; };
+		A20000020000000000000001 /* BrowserTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000020000000000000001 /* BrowserTypes.swift */; };
+		A20000030000000000000001 /* URLResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000030000000000000001 /* URLResolver.swift */; };
+		A20000040000000000000001 /* BrowserSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000040000000000000001 /* BrowserSettings.swift */; };
+		A20000050000000000000001 /* ThemePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000050000000000000001 /* ThemePalette.swift */; };
+		A20000060000000000000001 /* PersistenceStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000060000000000000001 /* PersistenceStore.swift */; };
+		A20000070000000000000001 /* PasswordVaultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000070000000000000001 /* PasswordVaultStore.swift */; };
+		A20000080000000000000001 /* ContentBlockerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000080000000000000001 /* ContentBlockerEngine.swift */; };
+		A20000090000000000000001 /* PageScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000090000000000000001 /* PageScripts.swift */; };
+		A20000100000000000000001 /* DownloadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000100000000000000001 /* DownloadManager.swift */; };
+		A20000110000000000000001 /* BrowserTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000110000000000000001 /* BrowserTab.swift */; };
+		A20000120000000000000001 /* BrowserModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000120000000000000001 /* BrowserModel.swift */; };
+		A20000130000000000000001 /* BrowserRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000130000000000000001 /* BrowserRootView.swift */; };
+		A20000140000000000000001 /* IPadBrowserShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000140000000000000001 /* IPadBrowserShell.swift */; };
+		A20000150000000000000001 /* IPhoneBrowserShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000150000000000000001 /* IPhoneBrowserShell.swift */; };
+		A20000160000000000000001 /* WebViewContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000160000000000000001 /* WebViewContainer.swift */; };
+		A20000170000000000000001 /* NewTabHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000170000000000000001 /* NewTabHomeView.swift */; };
+		A20000180000000000000001 /* TabSwitcherView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000180000000000000001 /* TabSwitcherView.swift */; };
+		A20000190000000000000001 /* SidePanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000190000000000000001 /* SidePanelView.swift */; };
+		A20000200000000000000001 /* BookmarksHistorySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000200000000000000001 /* BookmarksHistorySheet.swift */; };
+		A20000210000000000000001 /* DownloadsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000210000000000000001 /* DownloadsSheet.swift */; };
+		A20000220000000000000001 /* PasswordVaultSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000220000000000000001 /* PasswordVaultSheet.swift */; };
+		A20000230000000000000001 /* QRCodeToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000230000000000000001 /* QRCodeToolsView.swift */; };
+		A20000240000000000000001 /* PageToolsSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000240000000000000001 /* PageToolsSheets.swift */; };
+		A20000250000000000000001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000250000000000000001 /* SettingsView.swift */; };
+		A20000260000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A30000260000000000000001 /* Assets.xcassets */; };
+		B20000010000000000000001 /* ParrotWebTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000010000000000000001 /* ParrotWebTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B90000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A80000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000010000000000000001;
+			remoteInfo = ParrotWeb;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		A30000000000000000000001 /* ParrotWeb.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ParrotWeb.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A30000010000000000000001 /* ParrotWebApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParrotWebApp.swift; sourceTree = "<group>"; };
+		A30000020000000000000001 /* BrowserTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTypes.swift; sourceTree = "<group>"; };
+		A30000030000000000000001 /* URLResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLResolver.swift; sourceTree = "<group>"; };
+		A30000040000000000000001 /* BrowserSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserSettings.swift; sourceTree = "<group>"; };
+		A30000050000000000000001 /* ThemePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemePalette.swift; sourceTree = "<group>"; };
+		A30000060000000000000001 /* PersistenceStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersistenceStore.swift; sourceTree = "<group>"; };
+		A30000070000000000000001 /* PasswordVaultStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordVaultStore.swift; sourceTree = "<group>"; };
+		A30000080000000000000001 /* ContentBlockerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentBlockerEngine.swift; sourceTree = "<group>"; };
+		A30000090000000000000001 /* PageScripts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageScripts.swift; sourceTree = "<group>"; };
+		A30000100000000000000001 /* DownloadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadManager.swift; sourceTree = "<group>"; };
+		A30000110000000000000001 /* BrowserTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserTab.swift; sourceTree = "<group>"; };
+		A30000120000000000000001 /* BrowserModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserModel.swift; sourceTree = "<group>"; };
+		A30000130000000000000001 /* BrowserRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserRootView.swift; sourceTree = "<group>"; };
+		A30000140000000000000001 /* IPadBrowserShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPadBrowserShell.swift; sourceTree = "<group>"; };
+		A30000150000000000000001 /* IPhoneBrowserShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPhoneBrowserShell.swift; sourceTree = "<group>"; };
+		A30000160000000000000001 /* WebViewContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewContainer.swift; sourceTree = "<group>"; };
+		A30000170000000000000001 /* NewTabHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewTabHomeView.swift; sourceTree = "<group>"; };
+		A30000180000000000000001 /* TabSwitcherView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabSwitcherView.swift; sourceTree = "<group>"; };
+		A30000190000000000000001 /* SidePanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidePanelView.swift; sourceTree = "<group>"; };
+		A30000200000000000000001 /* BookmarksHistorySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarksHistorySheet.swift; sourceTree = "<group>"; };
+		A30000210000000000000001 /* DownloadsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadsSheet.swift; sourceTree = "<group>"; };
+		A30000220000000000000001 /* PasswordVaultSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordVaultSheet.swift; sourceTree = "<group>"; };
+		A30000230000000000000001 /* QRCodeToolsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCodeToolsView.swift; sourceTree = "<group>"; };
+		A30000240000000000000001 /* PageToolsSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageToolsSheets.swift; sourceTree = "<group>"; };
+		A30000250000000000000001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A30000260000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B30000000000000000000001 /* ParrotWebTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ParrotWebTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B30000010000000000000001 /* ParrotWebTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParrotWebTests.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A40000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B40000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		A50000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				A50000020000000000000001 /* ParrotWeb */,
+				B50000010000000000000001 /* ParrotWebTests */,
+				A50000030000000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		A50000020000000000000001 /* ParrotWeb */ = {
+			isa = PBXGroup;
+			children = (
+				A50000110000000000000001 /* App */,
+				A50000120000000000000001 /* Models */,
+				A50000130000000000000001 /* Storage */,
+				A50000140000000000000001 /* Engine */,
+				A50000150000000000000001 /* Views */,
+				A50000160000000000000001 /* Features */,
+				A50000170000000000000001 /* Resources */,
+			);
+			path = ParrotWeb;
+			sourceTree = "<group>";
+		};
+		A50000110000000000000001 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				A30000010000000000000001 /* ParrotWebApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		A50000120000000000000001 /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				A30000020000000000000001 /* BrowserTypes.swift */,
+				A30000030000000000000001 /* URLResolver.swift */,
+				A30000040000000000000001 /* BrowserSettings.swift */,
+				A30000050000000000000001 /* ThemePalette.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		A50000130000000000000001 /* Storage */ = {
+			isa = PBXGroup;
+			children = (
+				A30000060000000000000001 /* PersistenceStore.swift */,
+				A30000070000000000000001 /* PasswordVaultStore.swift */,
+			);
+			path = Storage;
+			sourceTree = "<group>";
+		};
+		A50000140000000000000001 /* Engine */ = {
+			isa = PBXGroup;
+			children = (
+				A30000080000000000000001 /* ContentBlockerEngine.swift */,
+				A30000090000000000000001 /* PageScripts.swift */,
+				A30000100000000000000001 /* DownloadManager.swift */,
+				A30000110000000000000001 /* BrowserTab.swift */,
+				A30000120000000000000001 /* BrowserModel.swift */,
+			);
+			path = Engine;
+			sourceTree = "<group>";
+		};
+		A50000150000000000000001 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				A30000130000000000000001 /* BrowserRootView.swift */,
+				A30000140000000000000001 /* IPadBrowserShell.swift */,
+				A30000150000000000000001 /* IPhoneBrowserShell.swift */,
+				A30000160000000000000001 /* WebViewContainer.swift */,
+				A30000170000000000000001 /* NewTabHomeView.swift */,
+				A30000180000000000000001 /* TabSwitcherView.swift */,
+				A30000190000000000000001 /* SidePanelView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		A50000160000000000000001 /* Features */ = {
+			isa = PBXGroup;
+			children = (
+				A30000200000000000000001 /* BookmarksHistorySheet.swift */,
+				A30000210000000000000001 /* DownloadsSheet.swift */,
+				A30000220000000000000001 /* PasswordVaultSheet.swift */,
+				A30000230000000000000001 /* QRCodeToolsView.swift */,
+				A30000240000000000000001 /* PageToolsSheets.swift */,
+				A30000250000000000000001 /* SettingsView.swift */,
+			);
+			path = Features;
+			sourceTree = "<group>";
+		};
+		A50000170000000000000001 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				A30000260000000000000001 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		B50000010000000000000001 /* ParrotWebTests */ = {
+			isa = PBXGroup;
+			children = (
+				B30000010000000000000001 /* ParrotWebTests.swift */,
+			);
+			path = ParrotWebTests;
+			sourceTree = "<group>";
+		};
+		A50000030000000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A30000000000000000000001 /* ParrotWeb.app */,
+				B30000000000000000000001 /* ParrotWebTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A10000010000000000000001 /* ParrotWeb */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A60000010000000000000001 /* Build configuration list for PBXNativeTarget "ParrotWeb" */;
+			buildPhases = (
+				A70000010000000000000001 /* Sources */,
+				A40000010000000000000001 /* Frameworks */,
+				A70000020000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ParrotWeb;
+			productName = ParrotWeb;
+			productReference = A30000000000000000000001 /* ParrotWeb.app */;
+			productType = "com.apple.product-type.application";
+		};
+		B10000010000000000000001 /* ParrotWebTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B60000010000000000000001 /* Build configuration list for PBXNativeTarget "ParrotWebTests" */;
+			buildPhases = (
+				B70000010000000000000001 /* Sources */,
+				B40000010000000000000001 /* Frameworks */,
+				B70000020000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B80000010000000000000001 /* PBXTargetDependency */,
+			);
+			name = ParrotWebTests;
+			productName = ParrotWebTests;
+			productReference = B30000000000000000000001 /* ParrotWebTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A80000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					A10000010000000000000001 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+					B10000010000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = A10000010000000000000001;
+					};
+				};
+			};
+			buildConfigurationList = A60000020000000000000001 /* Build configuration list for PBXProject "ParrotWeb" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				ar,
+				he,
+				Base,
+			);
+			mainGroup = A50000010000000000000001;
+			productRefGroup = A50000030000000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A10000010000000000000001 /* ParrotWeb */,
+				B10000010000000000000001 /* ParrotWebTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		A70000020000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A20000260000000000000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B70000020000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		A70000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A20000010000000000000001 /* ParrotWebApp.swift in Sources */,
+				A20000020000000000000001 /* BrowserTypes.swift in Sources */,
+				A20000030000000000000001 /* URLResolver.swift in Sources */,
+				A20000040000000000000001 /* BrowserSettings.swift in Sources */,
+				A20000050000000000000001 /* ThemePalette.swift in Sources */,
+				A20000060000000000000001 /* PersistenceStore.swift in Sources */,
+				A20000070000000000000001 /* PasswordVaultStore.swift in Sources */,
+				A20000080000000000000001 /* ContentBlockerEngine.swift in Sources */,
+				A20000090000000000000001 /* PageScripts.swift in Sources */,
+				A20000100000000000000001 /* DownloadManager.swift in Sources */,
+				A20000110000000000000001 /* BrowserTab.swift in Sources */,
+				A20000120000000000000001 /* BrowserModel.swift in Sources */,
+				A20000130000000000000001 /* BrowserRootView.swift in Sources */,
+				A20000140000000000000001 /* IPadBrowserShell.swift in Sources */,
+				A20000150000000000000001 /* IPhoneBrowserShell.swift in Sources */,
+				A20000160000000000000001 /* WebViewContainer.swift in Sources */,
+				A20000170000000000000001 /* NewTabHomeView.swift in Sources */,
+				A20000180000000000000001 /* TabSwitcherView.swift in Sources */,
+				A20000190000000000000001 /* SidePanelView.swift in Sources */,
+				A20000200000000000000001 /* BookmarksHistorySheet.swift in Sources */,
+				A20000210000000000000001 /* DownloadsSheet.swift in Sources */,
+				A20000220000000000000001 /* PasswordVaultSheet.swift in Sources */,
+				A20000230000000000000001 /* QRCodeToolsView.swift in Sources */,
+				A20000240000000000000001 /* PageToolsSheets.swift in Sources */,
+				A20000250000000000000001 /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B70000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B20000010000000000000001 /* ParrotWebTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B80000010000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000010000000000000001 /* ParrotWeb */;
+			targetProxy = B90000010000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		A90000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		A90000020000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A90000030000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = ParrotWeb;
+				INFOPLIST_KEY_NSCameraUsageDescription = "ParrotWeb uses the camera to scan QR codes and support website video calls.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "ParrotWeb uses Face ID to protect your encrypted Password Vault.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "ParrotWeb shares your location only with websites you explicitly permit.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "ParrotWeb uses the microphone only for websites you explicitly permit.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "ParrotWeb saves downloaded images and QR codes to your Photo Library when requested.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UIApplicationSupportsMultipleScenes = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.parrotweb.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A90000040000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = ParrotWeb;
+				INFOPLIST_KEY_NSCameraUsageDescription = "ParrotWeb uses the camera to scan QR codes and support website video calls.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "ParrotWeb uses Face ID to protect your encrypted Password Vault.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "ParrotWeb shares your location only with websites you explicitly permit.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "ParrotWeb uses the microphone only for websites you explicitly permit.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "ParrotWeb saves downloaded images and QR codes to your Photo Library when requested.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UIApplicationSupportsMultipleScenes = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.parrotweb.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		B90000030000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.parrotweb.ios.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ParrotWeb.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ParrotWeb";
+			};
+			name = Debug;
+		};
+		B90000040000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.parrotweb.ios.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ParrotWeb.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ParrotWeb";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A60000010000000000000001 /* Build configuration list for PBXNativeTarget "ParrotWeb" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A90000030000000000000001 /* Debug */,
+				A90000040000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A60000020000000000000001 /* Build configuration list for PBXProject "ParrotWeb" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A90000010000000000000001 /* Debug */,
+				A90000020000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B60000010000000000000001 /* Build configuration list for PBXNativeTarget "ParrotWebTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B90000030000000000000001 /* Debug */,
+				B90000040000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = A80000010000000000000001 /* Project object */;
+}

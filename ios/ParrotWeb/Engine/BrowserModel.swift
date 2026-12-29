@@ -1,0 +1,586 @@
+import Combine
+import Foundation
+import SwiftUI
+import UIKit
+import WebKit
+
+@MainActor
+final class BrowserModel: ObservableObject {
+    let settings: BrowserSettings
+    let persistence: PersistenceStore
+    let passwordVault: PasswordVaultStore
+    let downloadManager: DownloadManager
+
+    @Published var tabs: [BrowserTab] = []
+    @Published var activeTabID: UUID?
+    @Published var splitSecondaryTabID: UUID?
+    @Published var splitRatio: CGFloat = 0.5
+    @Published var isSplitViewActive: Bool = false
+
+    @Published var workspaces: [Workspace] = []
+    @Published var activeWorkspaceID: UUID
+    @Published var tabGroups: [TabGroup] = []
+    @Published var recentlyClosed: [ClosedTabRecord] = []
+
+    @Published var bookmarks: [BookmarkItem] = []
+    @Published var readingList: [ReadingListItem] = []
+    @Published var history: [HistoryEntry] = []
+    @Published var notes: [String: String] = [:]
+
+    @Published var isSidebarVisible: Bool = true
+    @Published var isSidePanelOpen: Bool = false
+    @Published var sidePanelTab: SidePanelTab = .notes
+    @Published var isFindBarVisible: Bool = false
+    @Published var omniboxText: String = ""
+    @Published var shouldFocusOmnibox: Bool = false
+
+    @Published var activeSheet: AppSheet?
+    @Published var jsAlert: JSAlertRequest?
+    @Published var permissionPrompt: PermissionPromptRequest?
+    @Published var shareItems: [Any]?
+    @Published var toastMessage: String?
+
+    private var incognitoDataStore: WKWebsiteDataStore = .nonPersistent()
+    private var parrotMaxDataStore: WKWebsiteDataStore = .nonPersistent()
+    private var standardRuleList: WKContentRuleList?
+    private var strictRuleList: WKContentRuleList?
+    private var cancellables: Set<AnyCancellable> = []
+
+    var activeTab: BrowserTab? {
+        tabs.first(where: { $0.id == activeTabID }) ?? tabs.first
+    }
+
+    var secondaryTab: BrowserTab? {
+        guard isSplitViewActive, let splitSecondaryTabID else { return nil }
+        return tabs.first(where: { $0.id == splitSecondaryTabID })
+    }
+
+    var activeMode: BrowsingMode {
+        activeTab?.mode ?? .normal
+    }
+
+    var workspaceTabs: [BrowserTab] {
+        tabs.filter { $0.workspaceID == activeWorkspaceID }
+    }
+
+    var activeWorkspace: Workspace {
+        workspaces.first(where: { $0.id == activeWorkspaceID }) ?? workspaces[0]
+    }
+
+    init(
+        settings: BrowserSettings = BrowserSettings(),
+        persistence: PersistenceStore = PersistenceStore(),
+        passwordVault: PasswordVaultStore = PasswordVaultStore(),
+        downloadManager: DownloadManager = DownloadManager()
+    ) {
+        self.settings = settings
+        self.persistence = persistence
+        self.passwordVault = passwordVault
+        self.downloadManager = downloadManager
+
+        let defaultWorkspace = Workspace.makeDefault()
+        self.workspaces = [defaultWorkspace]
+        self.activeWorkspaceID = defaultWorkspace.id
+
+        self.bookmarks = persistence.loadBookmarks()
+        self.readingList = persistence.loadReadingList()
+        self.history = persistence.loadHistory()
+        self.notes = persistence.loadNotes()
+
+        restoreSession()
+        observeSettings()
+
+        Task {
+            await recompileContentBlockers()
+        }
+    }
+
+    private func observeSettings() {
+        settings.$adBlockEnabled
+            .combineLatest(settings.$adBlockAllowlist)
+            .dropFirst()
+            .sink { [weak self] _, _ in
+                Task { @MainActor in
+                    await self?.recompileContentBlockers()
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    func dataStore(for mode: BrowsingMode) -> WKWebsiteDataStore {
+        switch mode {
+        case .normal: return .default()
+        case .incognito: return incognitoDataStore
+        case .parrotMax: return parrotMaxDataStore
+        }
+    }
+
+    func contentRuleList(for mode: BrowsingMode) -> WKContentRuleList? {
+        switch mode {
+        case .parrotMax:
+            return strictRuleList
+        case .normal, .incognito:
+            return settings.adBlockEnabled ? standardRuleList : nil
+        }
+    }
+
+    func recompileContentBlockers() async {
+        standardRuleList = await ContentBlockerEngine.compileRuleList(strict: false, allowlist: settings.adBlockAllowlist)
+        strictRuleList = await ContentBlockerEngine.compileRuleList(strict: true, allowlist: [])
+        for tab in tabs {
+            tab.updateContentRuleList(contentRuleList(for: tab.mode))
+        }
+    }
+
+    // MARK: - Session Restore & Save
+
+    private func restoreSession() {
+        if let saved = persistence.loadSession() {
+            if !saved.workspaces.isEmpty {
+                self.workspaces = saved.workspaces
+                self.activeWorkspaceID = saved.activeWorkspaceID ?? saved.workspaces[0].id
+            }
+            self.tabGroups = saved.tabGroups
+            self.recentlyClosed = saved.recentlyClosed
+
+            for item in saved.tabs {
+                let url = item.urlString.flatMap { URL(string: $0) }
+                let tab = makeTab(
+                    id: item.id,
+                    mode: .normal,
+                    workspaceID: item.workspaceID,
+                    url: url,
+                    title: item.title,
+                    isPinned: item.isPinned,
+                    groupID: item.groupID,
+                    zoomLevel: item.zoomLevel,
+                    contentMode: item.contentMode
+                )
+                tabs.append(tab)
+            }
+            if let restoredActive = saved.activeTabID, tabs.contains(where: { $0.id == restoredActive }) {
+                activeTabID = restoredActive
+            } else {
+                activeTabID = tabs.first?.id
+            }
+        }
+
+        if tabs.isEmpty {
+            _ = createTab(mode: .normal, url: nil, select: true)
+        }
+        syncOmniboxFromActiveTab()
+    }
+
+    func saveSession() {
+        let normalTabs = tabs.filter { $0.mode == .normal }.map { tab in
+            PersistedTabState(
+                id: tab.id,
+                urlString: tab.url?.absoluteString,
+                title: tab.title,
+                isPinned: tab.isPinned,
+                groupID: tab.groupID,
+                workspaceID: tab.workspaceID,
+                zoomLevel: tab.zoomLevel,
+                contentMode: tab.contentMode
+            )
+        }
+        let persistedActive = normalTabs.contains(where: { $0.id == activeTabID }) ? activeTabID : normalTabs.first?.id
+        let session = PersistedSession(
+            tabs: normalTabs,
+            activeTabID: persistedActive,
+            workspaces: workspaces,
+            activeWorkspaceID: activeWorkspaceID,
+            tabGroups: tabGroups,
+            recentlyClosed: Array(recentlyClosed.prefix(25))
+        )
+        persistence.saveSession(session)
+    }
+
+    // MARK: - Tab Management
+
+    private func makeTab(
+        id: UUID = UUID(),
+        mode: BrowsingMode,
+        workspaceID: UUID,
+        url: URL?,
+        title: String = "New Tab",
+        isPinned: Bool = false,
+        groupID: UUID? = nil,
+        zoomLevel: Double? = nil,
+        contentMode: SiteContentMode? = nil
+    ) -> BrowserTab {
+        let tab = BrowserTab(
+            id: id,
+            mode: mode,
+            workspaceID: workspaceID,
+            dataStore: dataStore(for: mode),
+            contentRuleList: contentRuleList(for: mode),
+            initialURL: url,
+            title: title,
+            isPinned: isPinned,
+            groupID: groupID,
+            zoomLevel: zoomLevel ?? settings.defaultZoom,
+            contentMode: contentMode ?? (settings.requestDesktopDefault ? .desktop : .auto)
+        )
+
+        tab.onOpenNewTab = { [weak self] linkURL, linkMode in
+            _ = self?.createTab(mode: linkMode, url: linkURL, select: true)
+        }
+        tab.onOpenOAuthPopup = { [weak self] oauthURL in
+            self?.activeSheet = .oauthPopup(url: oauthURL)
+        }
+        tab.onJSAlert = { [weak self] alert in
+            self?.jsAlert = alert
+        }
+        tab.onPermissionPrompt = { [weak self] prompt in
+            self?.permissionPrompt = prompt
+        }
+        tab.onAttachDownload = { [weak self] download, sourceURL in
+            self?.downloadManager.attach(download, sourceURL: sourceURL)
+            self?.showToast("Download started")
+        }
+        tab.onRequestSettings = { [weak self] in
+            self?.settings ?? BrowserSettings()
+        }
+        tab.onDidCommitNavigation = { [weak self] committedTab, committedURL, committedTitle in
+            self?.handleNavigationCommitted(tab: committedTab, url: committedURL, title: committedTitle)
+        }
+        tab.onContextAction = { [weak self] action in
+            self?.handleContextMenuAction(action)
+        }
+
+        return tab
+    }
+
+    @discardableResult
+    func createTab(mode: BrowsingMode? = nil, url: URL? = nil, select: Bool = true, groupID: UUID? = nil) -> BrowserTab {
+        let resolvedMode = mode ?? activeMode
+        let sanitized = url.map { URLResolver.sanitizeURL($0, mode: resolvedMode, httpsOnly: settings.httpsOnlyEnabled) }
+        let tab = makeTab(mode: resolvedMode, workspaceID: activeWorkspaceID, url: sanitized, groupID: groupID)
+        tabs.append(tab)
+        if select {
+            activeTabID = tab.id
+            syncOmniboxFromActiveTab()
+        }
+        saveSession()
+        return tab
+    }
+
+    func selectTab(_ tab: BrowserTab) {
+        activeTabID = tab.id
+        if tab.workspaceID != activeWorkspaceID {
+            activeWorkspaceID = tab.workspaceID
+        }
+        syncOmniboxFromActiveTab()
+        saveSession()
+    }
+
+    func selectTabAtIndex(_ index: Int) {
+        let list = workspaceTabs
+        guard index >= 0 && index < list.count else { return }
+        selectTab(list[index])
+    }
+
+    func switchAdjacentTab(step: Int) {
+        let list = workspaceTabs
+        guard list.count > 1, let currentID = activeTabID,
+              let idx = list.firstIndex(where: { $0.id == currentID }) else { return }
+        let nextIndex = (idx + step + list.count) % list.count
+        selectTab(list[nextIndex])
+    }
+
+    func closeTab(_ tab: BrowserTab) {
+        if let urlString = tab.url?.absoluteString, tab.mode == .normal {
+            recentlyClosed.insert(
+                ClosedTabRecord(
+                    title: tab.title,
+                    urlString: urlString,
+                    mode: tab.mode,
+                    workspaceID: tab.workspaceID
+                ),
+                at: 0
+            )
+            if recentlyClosed.count > 25 {
+                recentlyClosed.removeLast(recentlyClosed.count - 25)
+            }
+        }
+
+        let closedMode = tab.mode
+        if splitSecondaryTabID == tab.id {
+            splitSecondaryTabID = nil
+            isSplitViewActive = false
+        }
+
+        guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
+        tabs.remove(at: index)
+
+        // Reset ephemeral data store when last tab of an ephemeral mode closes.
+        if closedMode == .incognito && !tabs.contains(where: { $0.mode == .incognito }) {
+            incognitoDataStore = .nonPersistent()
+        } else if closedMode == .parrotMax && !tabs.contains(where: { $0.mode == .parrotMax }) {
+            parrotMaxDataStore = .nonPersistent()
+        }
+
+        if tabs.isEmpty {
+            _ = createTab(mode: .normal, url: nil, select: true)
+        } else if activeTabID == tab.id {
+            let nextIndex = min(index, tabs.count - 1)
+            activeTabID = tabs[nextIndex].id
+            syncOmniboxFromActiveTab()
+        }
+        saveSession()
+    }
+
+    func closeActiveTab() {
+        guard let activeTab else { return }
+        closeTab(activeTab)
+    }
+
+    func reopenLastClosedTab() {
+        guard !recentlyClosed.isEmpty else {
+            showToast("No recently closed tabs")
+            return
+        }
+        let record = recentlyClosed.removeFirst()
+        let url = URL(string: record.urlString)
+        _ = createTab(mode: record.mode, url: url, select: true)
+        saveSession()
+    }
+
+    func togglePin(_ tab: BrowserTab) {
+        tab.isPinned.toggle()
+        saveSession()
+    }
+
+    func toggleSplitView() {
+        if isSplitViewActive {
+            isSplitViewActive = false
+            splitSecondaryTabID = nil
+        } else {
+            let other = workspaceTabs.first(where: { $0.id != activeTabID }) ?? createTab(mode: activeMode, url: nil, select: false)
+            splitSecondaryTabID = other.id
+            isSplitViewActive = true
+        }
+    }
+
+    func openInSplitView(url: URL) {
+        let secondary = createTab(mode: activeMode, url: url, select: false)
+        splitSecondaryTabID = secondary.id
+        isSplitViewActive = true
+    }
+
+    // MARK: - Navigation & Omnibox
+
+    func submitOmnibox(_ rawText: String) {
+        guard let tab = activeTab else { return }
+        guard let resolved = URLResolver.resolve(
+            input: rawText,
+            mode: tab.mode,
+            searchEngine: settings.searchEngine,
+            customSearchTemplate: settings.customSearchTemplate,
+            httpsOnly: settings.httpsOnlyEnabled
+        ) else { return }
+        tab.load(url: resolved)
+        omniboxText = resolved.absoluteString
+    }
+
+    func syncOmniboxFromActiveTab() {
+        omniboxText = activeTab?.url?.absoluteString ?? ""
+    }
+
+    private func handleNavigationCommitted(tab: BrowserTab, url: URL, title: String) {
+        if tab.id == activeTabID {
+            omniboxText = url.absoluteString
+        }
+        // Strict privacy isolation: never record history for Incognito or Parrot Mode.
+        if tab.mode == .normal {
+            recordHistory(title: title, url: url)
+            saveSession()
+        }
+    }
+
+    private func handleContextMenuAction(_ action: ContextMenuAction) {
+        switch action {
+        case .openInNewTab(let url):
+            _ = createTab(mode: activeMode, url: url, select: true)
+        case .openInIncognito(let url):
+            _ = createTab(mode: .incognito, url: url, select: true)
+        case .openInParrotMode(let url):
+            _ = createTab(mode: .parrotMax, url: url, select: true)
+        case .openInSplitView(let url):
+            openInSplitView(url: url)
+        case .copyLink(let url):
+            UIPasteboard.general.string = url.absoluteString
+            showToast("Link copied")
+        case .shareURL(let url):
+            shareItems = [url]
+        case .createQRCode(let url, let title):
+            activeSheet = .qrGenerator(url: url.absoluteString, title: title)
+        case .saveImage(let url):
+            UIPasteboard.general.string = url.absoluteString
+            showToast("Image URL copied")
+        }
+    }
+
+    // MARK: - Workspaces & Tab Groups
+
+    func createWorkspace(name: String, sfSymbol: String = "folder", accentHex: String = AccentPreset.blue.hex) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let ws = Workspace(name: trimmed, sfSymbol: sfSymbol, accentHex: accentHex)
+        workspaces.append(ws)
+        activeWorkspaceID = ws.id
+        _ = createTab(mode: .normal, url: nil, select: true)
+        saveSession()
+    }
+
+    func switchWorkspace(_ workspace: Workspace) {
+        activeWorkspaceID = workspace.id
+        if let first = tabs.first(where: { $0.workspaceID == workspace.id }) {
+            activeTabID = first.id
+        } else {
+            _ = createTab(mode: .normal, url: nil, select: true)
+        }
+        syncOmniboxFromActiveTab()
+        saveSession()
+    }
+
+    func createTabGroup(name: String, colorHex: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let group = TabGroup(name: trimmed, colorHex: colorHex, workspaceID: activeWorkspaceID)
+        tabGroups.append(group)
+        if let activeTab {
+            activeTab.groupID = group.id
+        }
+        saveSession()
+    }
+
+    func toggleTabGroupCollapsed(_ groupID: UUID) {
+        guard let idx = tabGroups.firstIndex(where: { $0.id == groupID }) else { return }
+        tabGroups[idx].isCollapsed.toggle()
+        saveSession()
+    }
+
+    // MARK: - Bookmarks, Reading List, History & Notes
+
+    func isBookmarked(_ url: URL?) -> Bool {
+        guard let target = url?.absoluteString else { return false }
+        return bookmarks.contains(where: { $0.urlString == target })
+    }
+
+    func toggleBookmarkForActiveTab(folder: String = "Favorites") {
+        guard let tab = activeTab, let url = tab.url else { return }
+        if let idx = bookmarks.firstIndex(where: { $0.urlString == url.absoluteString }) {
+            bookmarks.remove(at: idx)
+            showToast("Bookmark removed")
+        } else {
+            bookmarks.insert(
+                BookmarkItem(title: tab.title, urlString: url.absoluteString, folder: folder),
+                at: 0
+            )
+            showToast("Bookmarked")
+        }
+        persistence.saveBookmarks(bookmarks)
+    }
+
+    func addBookmark(title: String, urlString: String, folder: String) {
+        bookmarks.insert(BookmarkItem(title: title, urlString: urlString, folder: folder), at: 0)
+        persistence.saveBookmarks(bookmarks)
+    }
+
+    func removeBookmark(id: UUID) {
+        bookmarks.removeAll { $0.id == id }
+        persistence.saveBookmarks(bookmarks)
+    }
+
+    func addActiveTabToReadingList() {
+        guard let tab = activeTab, let url = tab.url else { return }
+        if !readingList.contains(where: { $0.urlString == url.absoluteString }) {
+            readingList.insert(
+                ReadingListItem(
+                    title: tab.title,
+                    urlString: url.absoluteString,
+                    excerpt: URLResolver.displayHost(for: url)
+                ),
+                at: 0
+            )
+            persistence.saveReadingList(readingList)
+            showToast("Added to Reading List")
+        } else {
+            showToast("Already in Reading List")
+        }
+    }
+
+    func toggleReadingListRead(id: UUID) {
+        guard let idx = readingList.firstIndex(where: { $0.id == id }) else { return }
+        readingList[idx].isRead.toggle()
+        persistence.saveReadingList(readingList)
+    }
+
+    func removeReadingListItem(id: UUID) {
+        readingList.removeAll { $0.id == id }
+        persistence.saveReadingList(readingList)
+    }
+
+    func recordHistory(title: String, url: URL) {
+        let entry = HistoryEntry(
+            title: title.isEmpty ? URLResolver.displayHost(for: url) : title,
+            urlString: url.absoluteString,
+            host: URLResolver.displayHost(for: url),
+            visitedAt: Date()
+        )
+        if let first = history.first, first.urlString == entry.urlString,
+           Date().timeIntervalSince(first.visitedAt) < 15 {
+            return
+        }
+        history.insert(entry, at: 0)
+        if history.count > 2000 {
+            history.removeLast(history.count - 2000)
+        }
+        persistence.saveHistory(history)
+    }
+
+    func clearHistory(range: HistoryClearRange) {
+        history = PersistenceStore.filterHistory(history, removingRange: range)
+        persistence.saveHistory(history)
+        showToast("History cleared")
+    }
+
+    func noteKey(for host: String?) -> String {
+        if let host, !host.isEmpty { return host.lowercased() }
+        return "global"
+    }
+
+    func noteText(for key: String) -> String {
+        notes[key] ?? ""
+    }
+
+    func setNoteText(_ text: String, for key: String) {
+        notes[key] = text
+        persistence.saveNotes(notes)
+    }
+
+    // MARK: - Website Data Clearing
+
+    func clearWebsiteData(includeHistory: Bool) async {
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        await WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast)
+        incognitoDataStore = .nonPersistent()
+        parrotMaxDataStore = .nonPersistent()
+        if includeHistory {
+            clearHistory(range: .allTime)
+        }
+        showToast("Browsing data cleared")
+    }
+
+    func showToast(_ message: String) {
+        toastMessage = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if self.toastMessage == message {
+                self.toastMessage = nil
+            }
+        }
+    }
+}

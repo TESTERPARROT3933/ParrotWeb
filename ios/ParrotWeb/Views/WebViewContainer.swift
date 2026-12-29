@@ -1,0 +1,120 @@
+import SwiftUI
+import WebKit
+
+struct WebViewRepresentable: UIViewRepresentable {
+    @ObservedObject var tab: BrowserTab
+
+    func makeUIView(context: Context) -> WKWebView {
+        tab.webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+struct WebPaneView: View {
+    @ObservedObject var tab: BrowserTab
+    @ObservedObject var model: BrowserModel
+    @ObservedObject var settings: BrowserSettings
+    let isPrimary: Bool
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            if tab.url == nil {
+                NewTabHomeView(tab: tab, model: model, settings: settings)
+            } else {
+                WebViewRepresentable(tab: tab)
+            }
+
+            if isPrimary && model.isFindBarVisible && tab.url != nil {
+                FindInPageBar(tab: tab) {
+                    model.isFindBarVisible = false
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+            }
+        }
+    }
+}
+
+struct FindInPageBar: View {
+    @ObservedObject var tab: BrowserTab
+    let onClose: () -> Void
+
+    @State private var query: String = ""
+    @State private var caseSensitive: Bool = false
+    @State private var matchCount: Int = 0
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+
+            TextField("Find in page", text: $query)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onChange(of: query) { _, _ in runFind() }
+                .onSubmit { findNext(backwards: false) }
+
+            if !query.isEmpty {
+                Text("\(matchCount)")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            Button {
+                caseSensitive.toggle()
+                runFind()
+            } label: {
+                Text("Aa")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(caseSensitive ? Color.accentColor.opacity(0.25) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+
+            Button { findNext(backwards: true) } label: {
+                Image(systemName: "chevron.up")
+            }
+            .buttonStyle(.plain)
+
+            Button { findNext(backwards: false) } label: {
+                Image(systemName: "chevron.down")
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                tab.webView.findInteraction?.dismissFindNavigator()
+                onClose()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+    }
+
+    private func runFind() {
+        let trimmed = query
+        if !trimmed.isEmpty {
+            tab.webView.findInteraction?.searchText = trimmed
+            tab.webView.findInteraction?.presentFindNavigator(showingReplace: false)
+        }
+        Task {
+            matchCount = await tab.countMatches(for: trimmed, caseSensitive: caseSensitive)
+        }
+    }
+
+    private func findNext(backwards: Bool) {
+        guard !query.isEmpty else { return }
+        let config = WKFindConfiguration()
+        config.backwards = backwards
+        config.caseSensitive = caseSensitive
+        config.wraps = true
+        tab.webView.find(query, configuration: config) { _ in }
+    }
+}

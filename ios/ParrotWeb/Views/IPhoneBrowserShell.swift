@@ -1,0 +1,177 @@
+import SwiftUI
+
+struct IPhoneBrowserShell: View {
+    @ObservedObject var model: BrowserModel
+    @ObservedObject var settings: BrowserSettings
+    @Environment(\.colorScheme) private var colorScheme
+    @FocusState private var isOmniboxFocused: Bool
+
+    var body: some View {
+        let mode = model.activeMode
+        let modeTint = ThemePalette.modeTint(for: mode, accent: settings.accentColor)
+        let chromeBg = ThemePalette.chromeBackground(for: mode, colorScheme: colorScheme, highContrast: settings.highContrast)
+
+        VStack(spacing: 0) {
+            if settings.compactBarPosition == .top {
+                compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                Divider()
+            }
+
+            if let tab = model.activeTab {
+                WebPaneView(tab: tab, model: model, settings: settings, isPrimary: true)
+            }
+
+            if settings.compactBarPosition == .bottom {
+                Divider()
+                compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+            }
+        }
+        .background(chromeBg.ignoresSafeArea())
+        .onChange(of: model.shouldFocusOmnibox) { _, shouldFocus in
+            if shouldFocus {
+                isOmniboxFocused = true
+                model.shouldFocusOmnibox = false
+            }
+        }
+    }
+
+    private func compactChrome(mode: BrowsingMode, modeTint: Color, chromeBg: Color) -> some View {
+        VStack(spacing: 8) {
+            if let tab = model.activeTab, tab.isLoading {
+                ProgressView(value: tab.estimatedProgress)
+                    .progressViewStyle(.linear)
+                    .tint(modeTint)
+                    .frame(height: 2)
+            }
+
+            // Address bar pill with swipe-left/right tab switching
+            HStack(spacing: 8) {
+                Button {
+                    model.activeSheet = .certificate
+                } label: {
+                    Image(systemName: mode == .normal ? ((model.activeTab?.isSecure ?? true) ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
+                        .font(.caption)
+                        .foregroundStyle(modeTint)
+                }
+                .buttonStyle(.plain)
+
+                TextField("Search or enter website", text: $model.omniboxText)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .submitLabel(.go)
+                    .focused($isOmniboxFocused)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .onSubmit {
+                        model.submitOmnibox(model.omniboxText)
+                        isOmniboxFocused = false
+                    }
+
+                if isOmniboxFocused && !model.omniboxText.isEmpty {
+                    Button {
+                        model.omniboxText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Button {
+                        if model.activeTab?.isLoading == true {
+                            model.activeTab?.stopLoading()
+                        } else {
+                            model.activeTab?.reload()
+                        }
+                    } label: {
+                        Image(systemName: model.activeTab?.isLoading == true ? "xmark" : "arrow.clockwise")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(ThemePalette.omniboxBackground(for: mode, colorScheme: colorScheme), in: RoundedRectangle(cornerRadius: 12))
+            .gesture(
+                DragGesture(minimumDistance: 28)
+                    .onEnded { value in
+                        if abs(value.translation.width) > abs(value.translation.height) {
+                            let step = value.translation.width < 0 ? 1 : -1
+                            model.switchAdjacentTab(step: settings.isRTL ? -step : step)
+                        }
+                    }
+            )
+
+            // Bottom/Top action bar
+            HStack {
+                Button {
+                    model.activeTab?.goBack()
+                } label: {
+                    Image(systemName: ThemePalette.backSymbol(isRTL: settings.isRTL))
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(!(model.activeTab?.canGoBack ?? false))
+
+                Button {
+                    model.activeTab?.goForward()
+                } label: {
+                    Image(systemName: ThemePalette.forwardSymbol(isRTL: settings.isRTL))
+                        .frame(maxWidth: .infinity)
+                }
+                .disabled(!(model.activeTab?.canGoForward ?? false))
+
+                Menu {
+                    Button {
+                        _ = model.createTab(mode: .normal, url: nil, select: true)
+                    } label: {
+                        Label("New Normal Tab", systemImage: BrowsingMode.normal.sfSymbol)
+                    }
+                    Button {
+                        _ = model.createTab(mode: .incognito, url: nil, select: true)
+                    } label: {
+                        Label("New Incognito Tab", systemImage: BrowsingMode.incognito.sfSymbol)
+                    }
+                    Button {
+                        _ = model.createTab(mode: .parrotMax, url: nil, select: true)
+                    } label: {
+                        Label("New Parrot Mode Tab", systemImage: BrowsingMode.parrotMax.sfSymbol)
+                    }
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(modeTint)
+                        .frame(maxWidth: .infinity)
+                } primaryAction: {
+                    _ = model.createTab(mode: mode, url: nil, select: true)
+                }
+
+                Button {
+                    model.activeTab?.captureSnapshot()
+                    model.activeSheet = .tabSwitcher
+                } label: {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 5)
+                            .strokeBorder(Color.primary, lineWidth: 1.5)
+                            .frame(width: 22, height: 22)
+                        Text("\(model.tabs.count)")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+
+                Button {
+                    model.activeSheet = .pageMenu
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.plain)
+            .font(.body)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(chromeBg)
+    }
+}

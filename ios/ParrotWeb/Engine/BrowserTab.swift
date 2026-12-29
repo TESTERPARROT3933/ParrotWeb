@@ -1,0 +1,640 @@
+import Foundation
+import Security
+import SwiftUI
+import UIKit
+import WebKit
+
+@MainActor
+final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    let id: UUID
+    let mode: BrowsingMode
+
+    @Published var title: String
+    @Published var url: URL?
+    @Published var isLoading: Bool = false
+    @Published var canGoBack: Bool = false
+    @Published var canGoForward: Bool = false
+    @Published var estimatedProgress: Double = 0
+    @Published var isSecure: Bool = true
+    @Published var certificateInfo: SecurityCertificateInfo?
+    @Published var snapshotImage: UIImage?
+    @Published var zoomLevel: Double
+    @Published var contentMode: SiteContentMode
+    @Published var readerModeEnabled: Bool = false
+    @Published var forceDarkEnabled: Bool = false
+    @Published var isTranslated: Bool = false
+    @Published var translatedLanguageCode: String?
+    @Published var blockedCount: Int = 0
+    @Published var isPinned: Bool
+    @Published var groupID: UUID?
+    @Published var workspaceID: UUID
+
+    let webView: WKWebView
+    private var observations: [NSKeyValueObservation] = []
+    private weak var refreshControl: UIRefreshControl?
+
+    // Callbacks wired by BrowserModel
+    var onOpenNewTab: ((URL, BrowsingMode) -> Void)?
+    var onOpenOAuthPopup: ((URL) -> Void)?
+    var onContextAction: ((ContextMenuAction) -> Void)?
+    var onDidCommitNavigation: ((BrowserTab, URL, String) -> Void)?
+    var onJSAlert: ((JSAlertRequest) -> Void)?
+    var onPermissionPrompt: ((PermissionPromptRequest) -> Void)?
+    var onAttachDownload: ((WKDownload, URL?) -> Void)?
+    var onRequestSettings: (() -> BrowserSettings)?
+
+    init(
+        id: UUID = UUID(),
+        mode: BrowsingMode,
+        workspaceID: UUID,
+        dataStore: WKWebsiteDataStore,
+        contentRuleList: WKContentRuleList?,
+        initialURL: URL? = nil,
+        title: String = "New Tab",
+        isPinned: Bool = false,
+        groupID: UUID? = nil,
+        zoomLevel: Double = 1.0,
+        contentMode: SiteContentMode = .auto
+    ) {
+        self.id = id
+        self.mode = mode
+        self.workspaceID = workspaceID
+        self.title = title
+        self.url = initialURL
+        self.isPinned = isPinned
+        self.groupID = groupID
+        self.zoomLevel = zoomLevel
+        self.contentMode = contentMode
+
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = dataStore
+        config.allowsInlineMediaPlayback = true
+        config.allowsPictureInPictureMediaPlayback = true
+        config.allowsAirPlayForMediaPlayback = true
+        config.defaultWebpagePreferences.allowsContentJavaScript = true
+        config.applicationNameForUserAgent = "Version/17.5 Safari/605.1.15 ParrotWeb/1.0"
+
+        let userContentController = WKUserContentController()
+        userContentController.addUserScript(PageScripts.makeTrackerObserverUserScript())
+        if let contentRuleList {
+            userContentController.add(contentRuleList)
+        }
+        config.userContentController = userContentController
+
+        self.webView = WKWebView(frame: .zero, configuration: config)
+        super.init()
+
+        userContentController.add(self, name: "parrotBridge")
+        webView.navigationDelegate = self
+        webView.uiDelegate = self
+        webView.allowsBackForwardNavigationGestures = true
+        webView.isFindInteractionEnabled = true
+        webView.pageZoom = zoomLevel
+
+        let rc = UIRefreshControl()
+        rc.addTarget(self, action: #selector(handlePullToRefresh), for: .valueChanged)
+        webView.scrollView.refreshControl = rc
+        self.refreshControl = rc
+
+        setupObservers()
+
+        if let initialURL {
+            load(url: initialURL)
+        }
+    }
+
+    deinit {
+        observations.forEach { $0.invalidate() }
+    }
+
+    private func setupObservers() {
+        observations = [
+            webView.observe(\.title, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    let next = view.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    self.title = next.isEmpty ? (URLResolver.displayHost(for: view.url).isEmpty ? "New Tab" : URLResolver.displayHost(for: view.url)) : next
+                }
+            },
+            webView.observe(\.url, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.url = view.url
+                    self.isSecure = view.url?.scheme?.lowercased() == "https"
+                }
+            },
+            webView.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.isLoading = view.isLoading
+                    if !view.isLoading {
+                        self.refreshControl?.endRefreshing()
+                    }
+                }
+            },
+            webView.observe(\.canGoBack, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in
+                    self?.canGoBack = view.canGoBack
+                }
+            },
+            webView.observe(\.canGoForward, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in
+                    self?.canGoForward = view.canGoForward
+                }
+            },
+            webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in
+                    self?.estimatedProgress = view.estimatedProgress
+                }
+            }
+        ]
+    }
+
+    @objc private func handlePullToRefresh() {
+        reload()
+    }
+
+    func updateContentRuleList(_ list: WKContentRuleList?) {
+        let controller = webView.configuration.userContentController
+        controller.removeAllContentRuleLists()
+        if let list {
+            controller.add(list)
+        }
+    }
+
+    func load(url: URL) {
+        self.url = url
+        self.isTranslated = false
+        self.translatedLanguageCode = nil
+        self.readerModeEnabled = false
+        self.blockedCount = 0
+        var request = URLRequest(url: url)
+        if mode == .parrotMax {
+            request.setValue("1", forHTTPHeaderField: "DNT")
+            request.setValue("1", forHTTPHeaderField: "Sec-GPC")
+        }
+        webView.load(request)
+    }
+
+    func reload() {
+        if webView.url != nil {
+            webView.reload()
+        } else if let url {
+            load(url: url)
+        }
+    }
+
+    func stopLoading() {
+        webView.stopLoading()
+        refreshControl?.endRefreshing()
+    }
+
+    func goBack() {
+        if webView.canGoBack { webView.goBack() }
+    }
+
+    func goForward() {
+        if webView.canGoForward { webView.goForward() }
+    }
+
+    func applyZoom(_ zoom: Double) {
+        let clamped = min(max(zoom, 0.5), 2.5)
+        zoomLevel = clamped
+        webView.pageZoom = clamped
+    }
+
+    func applyContentMode(_ mode: SiteContentMode, reloadIfNeeded: Bool = true) {
+        contentMode = mode
+        if reloadIfNeeded, webView.url != nil {
+            webView.reload()
+        }
+    }
+
+    func setForceDark(_ enabled: Bool) {
+        forceDarkEnabled = enabled
+        webView.evaluateJavaScript(PageScripts.applyForceDarkJS(enabled: enabled))
+    }
+
+    func setReaderMode(_ enabled: Bool, theme: ReaderTheme, font: ReaderFont, fontSize: Double) {
+        readerModeEnabled = enabled
+        webView.evaluateJavaScript(PageScripts.applyReaderModeJS(enabled: enabled, theme: theme, font: font, fontSize: fontSize))
+    }
+
+    func captureSnapshot() {
+        guard webView.bounds.width > 0, webView.bounds.height > 0 else { return }
+        let config = WKSnapshotConfiguration()
+        config.snapshotWidth = 320
+        webView.takeSnapshot(with: config) { [weak self] image, _ in
+            Task { @MainActor in
+                if let image {
+                    self?.snapshotImage = image
+                }
+            }
+        }
+    }
+
+    func exportPDF() async -> URL? {
+        let config = WKPDFConfiguration()
+        do {
+            let data = try await webView.pdf(configuration: config)
+            let safeName = (title.isEmpty ? "ParrotWeb-Page" : title)
+                .replacingOccurrences(of: "/", with: "-")
+                .replacingOccurrences(of: ":", with: "-")
+            let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("\(safeName).pdf")
+            try data.write(to: tempURL, options: [.atomic])
+            return tempURL
+        } catch {
+            return nil
+        }
+    }
+
+    func printPage() {
+        let printController = UIPrintInteractionController.shared
+        let info = UIPrintInfo(dictionary: nil)
+        info.outputType = .general
+        info.jobName = title.isEmpty ? "ParrotWeb Page" : title
+        printController.printInfo = info
+        printController.printFormatter = webView.viewPrintFormatter()
+        printController.present(animated: true, completionHandler: nil)
+    }
+
+    func autofill(username: String, password: String) {
+        webView.evaluateJavaScript(PageScripts.autofillCredentialsJS(username: username, password: password))
+    }
+
+    func countMatches(for query: String, caseSensitive: Bool) async -> Int {
+        guard !query.isEmpty else { return 0 }
+        let js = PageScripts.findInPageCountJS(query: query, caseSensitive: caseSensitive)
+        if let result = try? await webView.evaluateJavaScript(js) as? Int {
+            return result
+        }
+        return 0
+    }
+
+    func translatePage(targetLanguageCode: String) async -> Bool {
+        guard mode != .parrotMax else { return false }
+        guard let raw = try? await webView.evaluateJavaScript(PageScripts.extractTranslatableNodesJS) as? [String],
+              !raw.isEmpty else {
+            return false
+        }
+
+        let separator = "\n[[PW_SEG]]\n"
+        var translatedAll = Array(repeating: "", count: raw.count)
+        let batchSize = 18
+
+        var index = 0
+        while index < raw.count {
+            let end = min(index + batchSize, raw.count)
+            let slice = Array(raw[index..<end])
+            let joined = slice.joined(separator: separator)
+            if let translatedJoined = await Self.requestTranslation(text: joined, targetLanguage: targetLanguageCode) {
+                let parts = translatedJoined.components(separatedBy: "[[PW_SEG]]")
+                for offset in 0..<slice.count {
+                    let translatedPiece = offset < parts.count
+                        ? parts[offset].trimmingCharacters(in: .whitespacesAndNewlines)
+                        : slice[offset]
+                    translatedAll[index + offset] = translatedPiece.isEmpty ? slice[offset] : translatedPiece
+                }
+            } else {
+                for offset in 0..<slice.count {
+                    translatedAll[index + offset] = slice[offset]
+                }
+            }
+            index = end
+        }
+
+        _ = try? await webView.evaluateJavaScript(PageScripts.applyTranslatedTextsJS(translatedAll))
+        self.isTranslated = true
+        self.translatedLanguageCode = targetLanguageCode
+        return true
+    }
+
+    func restoreOriginalPage() {
+        webView.evaluateJavaScript(PageScripts.restoreTranslatedPageJS)
+        isTranslated = false
+        translatedLanguageCode = nil
+    }
+
+    private static func requestTranslation(text: String, targetLanguage: String) async -> String? {
+        guard var components = URLComponents(string: "https://translate.googleapis.com/translate_a/single") else {
+            return nil
+        }
+        components.queryItems = [
+            URLQueryItem(name: "client", value: "gtx"),
+            URLQueryItem(name: "sl", value: "auto"),
+            URLQueryItem(name: "tl", value: targetLanguage),
+            URLQueryItem(name: "dt", value: "t"),
+            URLQueryItem(name: "q", value: text)
+        ]
+        guard let url = components.url else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 12
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                return nil
+            }
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [Any],
+                  let sentences = root.first as? [Any] else {
+                return nil
+            }
+            let pieces = sentences.compactMap { item -> String? in
+                guard let pair = item as? [Any], let translated = pair.first as? String else { return nil }
+                return translated
+            }
+            return pieces.joined()
+        } catch {
+            return nil
+        }
+    }
+
+    private func inspectServerTrust() {
+        guard let currentURL = webView.url else {
+            certificateInfo = nil
+            return
+        }
+        let host = currentURL.host ?? currentURL.absoluteString
+        let secure = currentURL.scheme?.lowercased() == "https"
+        guard secure, let trust = webView.serverTrust else {
+            certificateInfo = SecurityCertificateInfo(
+                host: host,
+                isSecure: secure,
+                protocolDescription: secure ? "TLS / HTTPS" : "Unencrypted HTTP",
+                subjectSummary: host,
+                issuerSummary: secure ? "Verified by system trust store" : "None",
+                validFrom: "-",
+                validUntil: "-",
+                certificateCount: 0
+            )
+            return
+        }
+
+        let chain = (SecTrustCopyCertificateChain(trust) as? [SecCertificate]) ?? []
+        let leafSummary = chain.first.flatMap { SecCertificateCopySubjectSummary($0) as String? } ?? host
+        let issuerSummary = chain.count > 1
+            ? (SecCertificateCopySubjectSummary(chain[1]) as String? ?? "Trusted Certificate Authority")
+            : "Trusted Root CA"
+
+        certificateInfo = SecurityCertificateInfo(
+            host: host,
+            isSecure: true,
+            protocolDescription: "TLS 1.3 / HTTPS",
+            subjectSummary: leafSummary,
+            issuerSummary: issuerSummary,
+            validFrom: "Verified",
+            validUntil: "Active",
+            certificateCount: chain.count
+        )
+    }
+
+    // MARK: - WKScriptMessageHandler
+
+    nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "parrotBridge",
+              let body = message.body as? [String: Any],
+              let type = body["type"] as? String else { return }
+
+        if type == "blockedCount", let count = body["count"] as? Int {
+            Task { @MainActor in
+                self.blockedCount = max(self.blockedCount, count)
+            }
+        }
+    }
+
+    // MARK: - WKNavigationDelegate
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        preferences: WKWebpagePreferences,
+        decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
+    ) {
+        Task { @MainActor in
+            let host = navigationAction.request.url?.host
+            let effectiveContentMode: SiteContentMode = {
+                if self.contentMode != .auto { return self.contentMode }
+                return self.onRequestSettings?().contentMode(forHost: host) ?? .auto
+            }()
+            switch effectiveContentMode {
+            case .desktop:
+                preferences.preferredContentMode = .desktop
+            case .mobile:
+                preferences.preferredContentMode = .mobile
+            case .auto:
+                preferences.preferredContentMode = .recommended
+            }
+
+            if navigationAction.shouldPerformDownload {
+                decisionHandler(.download, preferences)
+                return
+            }
+
+            if let targetURL = navigationAction.request.url,
+               navigationAction.targetFrame?.isMainFrame == true {
+                let httpsOnly = self.onRequestSettings?().httpsOnlyEnabled ?? false
+                let sanitized = URLResolver.sanitizeURL(targetURL, mode: self.mode, httpsOnly: httpsOnly)
+                if sanitized != targetURL {
+                    decisionHandler(.cancel, preferences)
+                    self.load(url: sanitized)
+                    return
+                }
+            }
+
+            decisionHandler(.allow, preferences)
+        }
+    }
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse,
+        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+    ) {
+        if !navigationResponse.canShowMIMEType {
+            decisionHandler(.download)
+            return
+        }
+        if let httpResponse = navigationResponse.response as? HTTPURLResponse,
+           let disposition = httpResponse.value(forHTTPHeaderField: "Content-Disposition")?.lowercased(),
+           disposition.contains("attachment") {
+            decisionHandler(.download)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    nonisolated func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        Task { @MainActor in
+            self.onAttachDownload?(download, navigationAction.request.url)
+        }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        Task { @MainActor in
+            self.onAttachDownload?(download, navigationResponse.response.url)
+        }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        Task { @MainActor in
+            self.inspectServerTrust()
+            let host = webView.url?.host
+            if let settings = self.onRequestSettings?() {
+                let targetZoom = settings.zoom(forHost: host)
+                self.applyZoom(targetZoom)
+                let dark = settings.forceDark(forHost: host)
+                if dark || self.forceDarkEnabled {
+                    self.setForceDark(dark)
+                }
+            }
+            if let currentURL = webView.url {
+                self.onDidCommitNavigation?(self, currentURL, self.title)
+            }
+            self.captureSnapshot()
+        }
+    }
+
+    // MARK: - WKUIDelegate
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        createWebViewWith configuration: WKWebViewConfiguration,
+        for navigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures
+    ) -> WKWebView? {
+        guard let targetURL = navigationAction.request.url else { return nil }
+        Task { @MainActor in
+            if URLResolver.isOAuthURL(targetURL) {
+                self.onOpenOAuthPopup?(targetURL)
+            } else {
+                self.onOpenNewTab?(targetURL, self.mode)
+            }
+        }
+        return nil
+    }
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        runJavaScriptAlertPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping () -> Void
+    ) {
+        Task { @MainActor in
+            let req = JSAlertRequest(
+                kind: .alert,
+                host: frame.request.url?.host ?? "Website",
+                message: message
+            ) { _, _ in
+                completionHandler()
+            }
+            self.onJSAlert?(req)
+        }
+    }
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        runJavaScriptConfirmPanelWithMessage message: String,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        Task { @MainActor in
+            let req = JSAlertRequest(
+                kind: .confirm,
+                host: frame.request.url?.host ?? "Website",
+                message: message
+            ) { confirmed, _ in
+                completionHandler(confirmed)
+            }
+            self.onJSAlert?(req)
+        }
+    }
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        runJavaScriptTextInputPanelWithPrompt prompt: String,
+        defaultText: String?,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping (String?) -> Void
+    ) {
+        Task { @MainActor in
+            let req = JSAlertRequest(
+                kind: .prompt(defaultText: defaultText ?? ""),
+                host: frame.request.url?.host ?? "Website",
+                message: prompt
+            ) { confirmed, text in
+                completionHandler(confirmed ? text : nil)
+            }
+            self.onJSAlert?(req)
+        }
+    }
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo,
+        type: WKMediaCaptureType,
+        decisionHandler: @escaping (WKPermissionDecision) -> Void
+    ) {
+        let mediaLabel: String
+        switch type {
+        case .camera: mediaLabel = "Camera"
+        case .microphone: mediaLabel = "Microphone"
+        case .cameraAndMicrophone: mediaLabel = "Camera & Microphone"
+        @unknown default: mediaLabel = "Media"
+        }
+        Task { @MainActor in
+            let request = PermissionPromptRequest(
+                host: origin.host,
+                mediaDescription: mediaLabel
+            ) { allowed in
+                decisionHandler(allowed ? .grant : .deny)
+            }
+            self.onPermissionPrompt?(request)
+        }
+    }
+
+    nonisolated func webView(
+        _ webView: WKWebView,
+        contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
+        completionHandler: @escaping (UIContextMenuConfiguration?) -> Void
+    ) {
+        guard let linkURL = elementInfo.linkURL else {
+            completionHandler(nil)
+            return
+        }
+        let config = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            var actions: [UIAction] = [
+                UIAction(title: "Open in New Tab", image: UIImage(systemName: "plus.square.on.square")) { _ in
+                    Task { @MainActor in self?.onContextAction?(.openInNewTab(linkURL)) }
+                },
+                UIAction(title: "Open in Incognito", image: UIImage(systemName: "eye.slash")) { _ in
+                    Task { @MainActor in self?.onContextAction?(.openInIncognito(linkURL)) }
+                },
+                UIAction(title: "Open in Parrot Mode", image: UIImage(systemName: "shield.lefthalf.filled")) { _ in
+                    Task { @MainActor in self?.onContextAction?(.openInParrotMode(linkURL)) }
+                }
+            ]
+
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                actions.append(UIAction(title: "Open in Split View", image: UIImage(systemName: "rectangle.split.2x1")) { _ in
+                    Task { @MainActor in self?.onContextAction?(.openInSplitView(linkURL)) }
+                })
+            }
+
+            actions.append(contentsOf: [
+                UIAction(title: "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in
+                    Task { @MainActor in self?.onContextAction?(.copyLink(linkURL)) }
+                },
+                UIAction(title: "Share", image: UIImage(systemName: "square.and.arrow.up")) { _ in
+                    Task { @MainActor in self?.onContextAction?(.shareURL(linkURL)) }
+                },
+                UIAction(title: "Create QR Code", image: UIImage(systemName: "qrcode")) { _ in
+                    Task { @MainActor in self?.onContextAction?(.createQRCode(linkURL, linkURL.host ?? "Link")) }
+                }
+            ])
+
+            return UIMenu(title: linkURL.host ?? linkURL.absoluteString, children: actions)
+        }
+        completionHandler(config)
+    }
+}

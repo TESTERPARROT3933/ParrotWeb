@@ -1,0 +1,235 @@
+import Foundation
+import WebKit
+
+enum PageScripts {
+    static let trackerObserverJS = """
+    (function() {
+      if (window.__pwTrackerObserverInstalled) return;
+      window.__pwTrackerObserverInstalled = true;
+      var reported = 0;
+      var known = /doubleclick|googlesyndication|google-analytics|googletagmanager|facebook\\.net|hotjar|taboola|outbrain|criteo|adnxs|scorecardresearch|mixpanel|segment\\.io|amplitude|clarity\\.ms/i;
+      function notify(delta) {
+        if (!delta) return;
+        reported += delta;
+        try {
+          window.webkit.messageHandlers.parrotBridge.postMessage({ type: 'blockedCount', count: reported });
+        } catch (e) {}
+      }
+      if (typeof PerformanceObserver !== 'undefined') {
+        try {
+          var obs = new PerformanceObserver(function(list) {
+            var count = 0;
+            list.getEntries().forEach(function(entry) {
+              if (entry.name && known.test(entry.name) && entry.transferSize === 0) {
+                count += 1;
+              }
+            });
+            if (count > 0) notify(count);
+          });
+          obs.observe({ entryTypes: ['resource'] });
+        } catch (e) {}
+      }
+    })();
+    """
+
+    static func makeTrackerObserverUserScript() -> WKUserScript {
+        WKUserScript(source: trackerObserverJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    }
+
+    static func applyForceDarkJS(enabled: Bool) -> String {
+        if !enabled {
+            return """
+            (function() {
+              var el = document.getElementById('pw-force-dark-style');
+              if (el) el.remove();
+            })();
+            """
+        }
+        return """
+        (function() {
+          var id = 'pw-force-dark-style';
+          if (document.getElementById(id)) return;
+          var style = document.createElement('style');
+          style.id = id;
+          style.textContent = `
+            html {
+              filter: invert(0.92) hue-rotate(180deg) !important;
+              background: #111317 !important;
+            }
+            img, video, picture, canvas, svg, iframe, [style*="background-image"] {
+              filter: invert(1) hue-rotate(180deg) !important;
+            }
+          `;
+          (document.head || document.documentElement).appendChild(style);
+        })();
+        """
+    }
+
+    static func applyReaderModeJS(enabled: Bool, theme: ReaderTheme, font: ReaderFont, fontSize: Double) -> String {
+        if !enabled {
+            return """
+            (function() {
+              var overlay = document.getElementById('pw-reader-overlay');
+              if (overlay) overlay.remove();
+              document.documentElement.style.overflow = '';
+            })();
+            """
+        }
+
+        let bg: String
+        let fg: String
+        let muted: String
+        switch theme {
+        case .light:
+            bg = "#FFFFFF"; fg = "#171717"; muted = "#525252"
+        case .sepia:
+            bg = "#F6EFE2"; fg = "#3B2F23"; muted = "#6B5A48"
+        case .dark:
+            bg = "#121519"; fg = "#E5E7EB"; muted = "#9CA3AF"
+        }
+
+        let fontFamily: String
+        switch font {
+        case .sans:
+            fontFamily = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif"
+        case .serif:
+            fontFamily = "Georgia, 'New York', 'Times New Roman', serif"
+        case .mono:
+            fontFamily = "'SF Mono', ui-monospace, Menlo, monospace"
+        }
+
+        let sizePx = Int(max(13, min(32, fontSize)))
+
+        return """
+        (function() {
+          var existing = document.getElementById('pw-reader-overlay');
+          if (existing) existing.remove();
+          var candidate = document.querySelector('article') || document.querySelector('main') || document.body;
+          var title = document.title || '';
+          var blocks = [];
+          if (candidate) {
+            var nodes = candidate.querySelectorAll('h1, h2, h3, p, blockquote, pre, ul, ol');
+            nodes.forEach(function(n) {
+              var text = (n.innerText || '').trim();
+              if (text.length > 25 || /^H[1-3]$/.test(n.tagName)) {
+                blocks.push('<' + n.tagName.toLowerCase() + '>' + n.innerHTML + '</' + n.tagName.toLowerCase() + '>');
+              }
+            });
+          }
+          if (blocks.length === 0) {
+            blocks.push('<p>' + ((document.body && document.body.innerText) ? document.body.innerText.slice(0, 12000).replace(/\\n/g, '<br>') : 'No readable article content found.') + '</p>');
+          }
+          var overlay = document.createElement('div');
+          overlay.id = 'pw-reader-overlay';
+          overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483646;overflow-y:auto;-webkit-overflow-scrolling:touch;background:\(bg);color:\(fg);font-family:\(fontFamily);font-size:\(sizePx)px;line-height:1.7;padding:36px 22px 84px 22px;';
+          var inner = document.createElement('div');
+          inner.style.cssText = 'max-width:720px;margin:0 auto;';
+          inner.innerHTML = '<div style="font-size:13px;color:\(muted);margin-bottom:8px;">' + location.hostname + '</div>' +
+            '<h1 style="font-size:1.7em;line-height:1.25;margin:0 0 20px 0;">' + title.replace(/</g, '&lt;') + '</h1>' +
+            blocks.join('');
+          inner.querySelectorAll('img').forEach(function(img) {
+            img.style.maxWidth = '100%';
+            img.style.height = 'auto';
+            img.style.borderRadius = '8px';
+          });
+          overlay.appendChild(inner);
+          document.documentElement.appendChild(overlay);
+          document.documentElement.style.overflow = 'hidden';
+        })();
+        """
+    }
+
+    static let extractTranslatableNodesJS = """
+    (function() {
+      var skip = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, CODE: 1, PRE: 1, SVG: 1, TEXTAREA: 1, INPUT: 1 };
+      window.__pwTransNodes = window.__pwTransNodes || [];
+      window.__pwTransOriginals = window.__pwTransOriginals || [];
+      if (window.__pwTransNodes.length === 0) {
+        var walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, null);
+        var node;
+        while ((node = walker.nextNode())) {
+          var parent = node.parentElement;
+          if (!parent || skip[parent.tagName]) continue;
+          var txt = node.nodeValue || '';
+          if (txt.trim().length < 2) continue;
+          window.__pwTransNodes.push(node);
+          window.__pwTransOriginals.push(txt);
+          if (window.__pwTransNodes.length >= 160) break;
+        }
+      }
+      return window.__pwTransOriginals;
+    })();
+    """
+
+    static func applyTranslatedTextsJS(_ texts: [String]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: texts, options: []),
+              let json = String(data: data, encoding: .utf8) else {
+            return ""
+        }
+        return """
+        (function(items) {
+          var nodes = window.__pwTransNodes || [];
+          for (var i = 0; i < Math.min(nodes.length, items.length); i++) {
+            if (typeof items[i] === 'string' && items[i].length > 0) {
+              nodes[i].nodeValue = items[i];
+            }
+          }
+        })(\(json));
+        """
+    }
+
+    static let restoreTranslatedPageJS = """
+    (function() {
+      var nodes = window.__pwTransNodes || [];
+      var origs = window.__pwTransOriginals || [];
+      for (var i = 0; i < Math.min(nodes.length, origs.length); i++) {
+        nodes[i].nodeValue = origs[i];
+      }
+    })();
+    """
+
+    static func autofillCredentialsJS(username: String, password: String) -> String {
+        let userData = (try? JSONSerialization.data(withJSONObject: [username])) ?? Data("[\"\"]".utf8)
+        let passData = (try? JSONSerialization.data(withJSONObject: [password])) ?? Data("[\"\"]".utf8)
+        let userJSON = String(data: userData, encoding: .utf8) ?? "[\"\"]"
+        let passJSON = String(data: passData, encoding: .utf8) ?? "[\"\"]"
+        return """
+        (function(uArr, pArr) {
+          var u = uArr[0], p = pArr[0];
+          function setVal(el, val) {
+            if (!el) return;
+            var proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+            if (proto && proto.set) { proto.set.call(el, val); } else { el.value = val; }
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          var pwField = document.querySelector('input[type="password"]');
+          var userField = document.querySelector('input[type="email"], input[autocomplete="username"], input[name*="user" i], input[name*="email" i], input[type="text"]');
+          setVal(userField, u);
+          setVal(pwField, p);
+          return Boolean(pwField || userField);
+        })(\(userJSON), \(passJSON));
+        """
+    }
+
+    static func findInPageCountJS(query: String, caseSensitive: Bool) -> String {
+        let qData = (try? JSONSerialization.data(withJSONObject: [query])) ?? Data("[\"\"]".utf8)
+        let qJSON = String(data: qData, encoding: .utf8) ?? "[\"\"]"
+        return """
+        (function(qArr, cs) {
+          var q = qArr[0];
+          if (!q) return 0;
+          var bodyText = (document.body && document.body.innerText) ? document.body.innerText : '';
+          var haystack = cs ? bodyText : bodyText.toLowerCase();
+          var needle = cs ? q : q.toLowerCase();
+          var count = 0, pos = 0;
+          while ((pos = haystack.indexOf(needle, pos)) !== -1) {
+            count++;
+            pos += needle.length;
+            if (count > 999) break;
+          }
+          return count;
+        })(\(qJSON), \(caseSensitive ? "true" : "false"));
+        """
+    }
+}
