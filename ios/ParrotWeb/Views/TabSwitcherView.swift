@@ -12,12 +12,6 @@ struct TabSwitcherView: View {
     @State private var isSearching: Bool = false
     @State private var confirmCloseAll: Bool = false
 
-    private var columns: [GridItem] {
-        let count = horizontalSizeClass == .regular ? 4 : 2
-        let spacing: CGFloat = horizontalSizeClass == .regular ? 14 : 12
-        return Array(repeating: GridItem(.flexible(), spacing: spacing), count: count)
-    }
-
     private var isCompact: Bool {
         horizontalSizeClass != .regular
     }
@@ -44,20 +38,19 @@ struct TabSwitcherView: View {
 
     var body: some View {
         ZStack {
-            // Deep adaptive Liquid Glass backdrop
             backdropColor
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 if isCompact {
                     compactTopBar
-                        .padding(.horizontal, 12)
-                        .padding(.top, 8)
+                        .padding(.horizontal, 14)
+                        .padding(.top, 10)
                         .padding(.bottom, 10)
                 } else {
-                    topBar
-                        .padding(.horizontal, 16)
-                        .padding(.top, 10)
+                    regularTopBar
+                        .padding(.horizontal, 18)
+                        .padding(.top, 12)
                         .padding(.bottom, 14)
                 }
 
@@ -80,7 +73,7 @@ struct TabSwitcherView: View {
                     .padding(.vertical, 9)
                     .liquidGlassCapsule(tint: activeAccent, tintOpacity: 0.06)
                     .frame(maxWidth: 420)
-                    .padding(.horizontal, isCompact ? 12 : 16)
+                    .padding(.horizontal, isCompact ? 14 : 18)
                     .padding(.bottom, 10)
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
@@ -90,15 +83,30 @@ struct TabSwitcherView: View {
                     emptyState
                     Spacer()
                 } else {
-                    ScrollView {
-                        LazyVGrid(columns: columns, spacing: isCompact ? 12 : 16) {
-                            ForEach(filteredTabs) { tab in
-                                tabCard(tab)
+                    GeometryReader { geo in
+                        let horizontalPadding: CGFloat = isCompact ? 14 : 20
+                        let spacing: CGFloat = isCompact ? 12 : 16
+                        let colCount: Int = {
+                            if isCompact { return 2 }
+                            return geo.size.width >= 900 ? 4 : 3
+                        }()
+                        let totalSpacing = spacing * CGFloat(colCount - 1) + (horizontalPadding * 2)
+                        let cardWidth = max(120, floor((geo.size.width - totalSpacing) / CGFloat(colCount)))
+                        let previewHeight = isCompact
+                            ? floor(cardWidth * 1.05)
+                            : floor(cardWidth * 0.64)
+                        let gridCols = Array(repeating: GridItem(.fixed(cardWidth), spacing: spacing, alignment: .top), count: colCount)
+
+                        ScrollView {
+                            LazyVGrid(columns: gridCols, spacing: spacing) {
+                                ForEach(filteredTabs) { tab in
+                                    tabCard(tab, width: cardWidth, previewHeight: previewHeight)
+                                }
                             }
+                            .padding(.horizontal, horizontalPadding)
+                            .padding(.top, 6)
+                            .padding(.bottom, isCompact ? 20 : 32)
                         }
-                        .padding(.horizontal, isCompact ? 12 : 18)
-                        .padding(.top, 4)
-                        .padding(.bottom, isCompact ? 16 : 32)
                     }
                 }
 
@@ -110,7 +118,7 @@ struct TabSwitcherView: View {
                     compactBottomBar
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
-                        .padding(.bottom, 10)
+                        .padding(.bottom, 12)
                 }
             }
         }
@@ -150,13 +158,14 @@ struct TabSwitcherView: View {
     // MARK: - Compact (iPhone / Mobile) Top & Bottom Bars
 
     private var compactTopBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             HStack(spacing: 2) {
                 modePillSegment(mode: .normal, label: nil, countBadge: normalTabCount)
                 modePillSegment(mode: .incognito, label: "Private", countBadge: nil)
                 modePillSegment(mode: .parrotMax, label: "Parrot", countBadge: nil)
             }
             .padding(3)
+            .frame(maxWidth: .infinity)
             .liquidGlassCapsule(tint: activeAccent, tintOpacity: 0.05)
 
             Button {
@@ -166,9 +175,9 @@ struct TabSwitcherView: View {
                 }
             } label: {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(isSearching ? activeAccent : .primary)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 38, height: 38)
                     .liquidGlassCapsule(tint: isSearching ? activeAccent : .clear, tintOpacity: isSearching ? 0.14 : 0.04)
             }
             .buttonStyle(.plain)
@@ -176,14 +185,14 @@ struct TabSwitcherView: View {
     }
 
     private var compactBottomBar: some View {
-        HStack {
+        HStack(spacing: 12) {
             Button {
                 confirmCloseAll = true
             } label: {
                 Image(systemName: "trash")
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(.primary)
-                    .frame(width: 42, height: 42)
+                    .frame(width: 44, height: 44)
                     .liquidGlassCapsule()
             }
             .buttonStyle(.plain)
@@ -202,8 +211,8 @@ struct TabSwitcherView: View {
                         .font(.system(size: 14, weight: .semibold))
                 }
                 .foregroundStyle(.primary)
-                .padding(.horizontal, 18)
-                .frame(height: 42)
+                .padding(.horizontal, 20)
+                .frame(height: 44)
                 .liquidGlassCapsule(tint: activeAccent, tintOpacity: 0.08)
             }
             .buttonStyle(.plain)
@@ -214,9 +223,9 @@ struct TabSwitcherView: View {
                 dismiss()
             } label: {
                 Image(systemName: "checkmark")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.white)
-                    .frame(width: 42, height: 42)
+                    .frame(width: 44, height: 44)
                     .background(activeAccent, in: Circle())
                     .shadow(color: activeAccent.opacity(0.35), radius: 8, y: 2)
             }
@@ -224,11 +233,10 @@ struct TabSwitcherView: View {
         }
     }
 
-    // MARK: - Regular (iPad) Top Bar (Trash | Mode Pill | Search + New Tab + Done)
+    // MARK: - Regular (iPad) Top Bar
 
-    private var topBar: some View {
+    private var regularTopBar: some View {
         HStack(spacing: 10) {
-            // Left: Close All / Trash button
             Button {
                 confirmCloseAll = true
             } label: {
@@ -257,30 +265,16 @@ struct TabSwitcherView: View {
 
             Spacer(minLength: 8)
 
-            // Center: 3-Mode Liquid Glass Switcher Pill
             HStack(spacing: 4) {
-                modePillSegment(
-                    mode: .normal,
-                    label: nil,
-                    countBadge: normalTabCount
-                )
-                modePillSegment(
-                    mode: .incognito,
-                    label: "Private",
-                    countBadge: nil
-                )
-                modePillSegment(
-                    mode: .parrotMax,
-                    label: "Parrot",
-                    countBadge: nil
-                )
+                modePillSegment(mode: .normal, label: nil, countBadge: normalTabCount)
+                modePillSegment(mode: .incognito, label: "Private", countBadge: nil)
+                modePillSegment(mode: .parrotMax, label: "Parrot", countBadge: nil)
             }
             .padding(4)
             .liquidGlassCapsule(tint: activeAccent, tintOpacity: 0.05)
 
             Spacer(minLength: 8)
 
-            // Right: New Tab (+) and Done (Checkmark)
             Button {
                 _ = model.createTab(mode: selectedMode, url: nil, select: true)
                 dismiss()
@@ -315,7 +309,7 @@ struct TabSwitcherView: View {
                 selectedMode = mode
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 if let countBadge {
                     ZStack {
                         RoundedRectangle(cornerRadius: 4, style: .continuous)
@@ -331,13 +325,14 @@ struct TabSwitcherView: View {
                         .foregroundStyle(isSelected ? tint : .secondary)
                     if let label {
                         Text(label)
-                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                            .font(.system(size: isCompact ? 12 : 13, weight: isSelected ? .semibold : .medium))
                             .foregroundStyle(isSelected ? .primary : .secondary)
+                            .lineLimit(1)
                     }
                 }
             }
-            .frame(minWidth: isCompact ? 56 : 88, minHeight: 30)
-            .padding(.horizontal, isCompact ? 8 : 10)
+            .frame(minWidth: isCompact ? 0 : 88, maxWidth: isCompact ? .infinity : nil, minHeight: 32)
+            .padding(.horizontal, isCompact ? 6 : 10)
             .background {
                 if isSelected {
                     Capsule()
@@ -348,35 +343,37 @@ struct TabSwitcherView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Tab Card (Firefox iPadOS style + Liquid Glass)
+    // MARK: - Strict Uniform-Size Tab Card
 
-    private func tabCard(_ tab: BrowserTab) -> some View {
+    private func tabCard(_ tab: BrowserTab, width: CGFloat, previewHeight: CGFloat) -> some View {
         let isActive = tab.id == model.activeTabID
         let tint = ThemePalette.modeTint(for: tab.mode, accent: settings.accentColor)
+        let headerHeight: CGFloat = 38
 
-        return VStack(alignment: .leading, spacing: 0) {
-            // Card Header: Favicon + Title + Close X
-            HStack(spacing: 8) {
+        return VStack(spacing: 0) {
+            // Fixed-height Card Header: Favicon + Title + Close X
+            HStack(spacing: 7) {
                 if tab.url == nil {
                     Image("ParrotLogo")
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 16, height: 16)
+                        .frame(width: 15, height: 15)
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 } else {
                     FaviconView(
                         url: tab.url,
                         explicitImage: tab.faviconImage,
                         fallbackSymbol: tab.mode.sfSymbol,
-                        size: 16,
+                        size: 15,
                         allowThirdPartyFallback: tab.mode != .parrotMax
                     )
                 }
 
                 Text(tab.url == nil ? "Start Page" : tab.title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .truncationMode(.tail)
 
                 Spacer(minLength: 4)
 
@@ -386,38 +383,39 @@ struct TabSwitcherView: View {
                     }
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 9)
+            .padding(.horizontal, 10)
+            .frame(width: width, height: headerHeight)
             .background(colorScheme == .dark ? Color(hex: "#1F1E25") : Color(uiColor: .secondarySystemGroupedBackground))
 
-            // Card Snapshot Preview (16:10 aspect)
-            ZStack {
-                if let img = tab.snapshotImage, tab.url != nil {
-                    Image(uiImage: img)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    newTabMiniPreview(for: tab, tint: tint)
+            // Fixed-size Preview via .overlay so scaledToFill() NEVER alters card dimensions!
+            Color(uiColor: .tertiarySystemGroupedBackground)
+                .frame(width: width, height: previewHeight)
+                .overlay {
+                    if let img = tab.snapshotImage, tab.url != nil {
+                        Image(uiImage: img)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        newTabMiniPreview(for: tab, tint: tint)
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity)
-            .aspectRatio(16.0 / 10.5, contentMode: .fill)
-            .clipped()
+                .clipped()
         }
-        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .frame(width: width, height: headerHeight + previewHeight)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 15, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(
                     isActive
                         ? LinearGradient(
-                            colors: [tint, tint.opacity(0.65), Color.white.opacity(0.7)],
+                            colors: [tint, tint.opacity(0.65), Color.white.opacity(0.75)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -426,11 +424,11 @@ struct TabSwitcherView: View {
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                    lineWidth: isActive ? 2.6 : 0.8
+                    lineWidth: isActive ? 2.5 : 0.8
                 )
         )
-        .shadow(color: isActive ? tint.opacity(0.28) : Color.black.opacity(0.18), radius: isActive ? 12 : 6, y: 3)
-        .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .shadow(color: isActive ? tint.opacity(0.28) : Color.black.opacity(0.18), radius: isActive ? 10 : 5, y: 3)
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .onTapGesture {
             model.selectTab(tab)
             dismiss()
@@ -444,7 +442,7 @@ struct TabSwitcherView: View {
                     model.activeSheet = .sendTab
                 }
             }
-            if horizontalSizeClass == .regular {
+            if !isCompact {
                 Button("Open in Split View") {
                     model.splitSecondaryTabID = tab.id
                     model.isSplitViewActive = true
@@ -479,15 +477,15 @@ struct TabSwitcherView: View {
                     Image("ParrotLogo")
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 28, height: 28)
+                        .frame(width: 26, height: 26)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         ForEach(settings.quickDials.prefix(4)) { item in
                             RoundedRectangle(cornerRadius: 5, style: .continuous)
                                 .fill(Color.white.opacity(0.18))
-                                .frame(width: 24, height: 24)
+                                .frame(width: 22, height: 22)
                                 .overlay(
-                                    FaviconView(url: URL(string: item.urlString), fallbackSymbol: item.sfSymbol, size: 13)
+                                    FaviconView(url: URL(string: item.urlString), fallbackSymbol: item.sfSymbol, size: 12)
                                 )
                         }
                     }
@@ -496,16 +494,16 @@ struct TabSwitcherView: View {
                         url: tab.url,
                         explicitImage: tab.faviconImage,
                         fallbackSymbol: tab.mode.sfSymbol,
-                        size: 28,
+                        size: 26,
                         allowThirdPartyFallback: tab.mode != .parrotMax
                     )
                     Text(URLResolver.displayHost(for: tab.url))
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.8))
+                        .foregroundStyle(.white.opacity(0.82))
                         .lineLimit(1)
                 }
             }
-            .padding(10)
+            .padding(8)
         }
     }
 
@@ -558,7 +556,7 @@ struct TabSwitcherView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
         }
     }
 }

@@ -448,6 +448,7 @@ final class SendTabService: ObservableObject {
         for device in targets {
             guard let url = URL(string: "http://\(device.host):\(device.port)/pending-tabs") else { continue }
             var req = URLRequest(url: url)
+            req.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
             req.timeoutInterval = 2.0
             if !device.token.isEmpty {
                 req.setValue(device.token, forHTTPHeaderField: "X-Parrot-Token")

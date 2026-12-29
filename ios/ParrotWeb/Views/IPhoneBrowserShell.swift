@@ -33,7 +33,7 @@ struct IPhoneBrowserShell: View {
                             .allowsHitTesting(progress >= 0.5)
                     }
                 }
-                .frame(height: 92 - (66 * progress))
+                .frame(height: 96 - (70 * progress))
                 .clipped()
                 .background(.ultraThinMaterial)
                 Divider()
@@ -41,6 +41,7 @@ struct IPhoneBrowserShell: View {
 
             if let tab = model.activeTab {
                 WebPaneView(tab: tab, model: model, settings: settings, isPrimary: true)
+                    .ignoresSafeArea(.container, edges: settings.compactBarPosition == .top ? [.bottom] : [])
             }
 
             if settings.compactBarPosition == .bottom {
@@ -56,7 +57,7 @@ struct IPhoneBrowserShell: View {
                             .allowsHitTesting(progress >= 0.5)
                     }
                 }
-                .frame(height: 92 - (66 * progress))
+                .frame(height: 96 - (70 * progress))
                 .clipped()
                 .background(.ultraThinMaterial)
             }
@@ -248,8 +249,7 @@ struct IPhoneBrowserShell: View {
             .buttonStyle(.plain)
             .font(.body)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(chromeBg)
     }
 }
