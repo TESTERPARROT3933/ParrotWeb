@@ -68,6 +68,7 @@ final class SendTabService: ObservableObject {
     private var udpListener: NWListener?
     private var bonjourBrowser: NWBrowser?
     private var beaconTimer: Timer?
+    private var pollTimer: Timer?
     private let queue = DispatchQueue(label: "com.parrotweb.sendtab.network", qos: .utility)
 
     var allDevices: [DiscoveredDevice] {
@@ -111,12 +112,15 @@ final class SendTabService: ObservableObject {
         startUDPListener()
         startBonjourBrowser()
         startBeaconBroadcast()
+        startPendingTabPolling()
     }
 
     func stop() {
         isRunning = false
         beaconTimer?.invalidate()
         beaconTimer = nil
+        pollTimer?.invalidate()
+        pollTimer = nil
         httpListener?.cancel()
         httpListener = nil
         udpListener?.cancel()
@@ -426,6 +430,41 @@ final class SendTabService: ObservableObject {
             Task { @MainActor in
                 self?.broadcastBeacon()
             }
+        }
+    }
+
+    private func startPendingTabPolling() {
+        pollTimer?.invalidate()
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                await self?.pollPairedDevicesForPendingTabs()
+            }
+        }
+    }
+
+    private func pollPairedDevicesForPendingTabs() async {
+        let targets = allDevices
+        guard !targets.isEmpty else { return }
+        for device in targets {
+            guard let url = URL(string: "http://\(device.host):\(device.port)/pending-tabs") else { continue }
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 2.0
+            if !device.token.isEmpty {
+                req.setValue(device.token, forHTTPHeaderField: "X-Parrot-Token")
+            }
+            guard let (data, response) = try? await URLSession.shared.data(for: req),
+                  let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let tabs = root["tabs"] as? [[String: Any]],
+                  let first = tabs.first,
+                  let urlStr = first["url"] as? String,
+                  let parsedURL = URL(string: urlStr) else { continue }
+
+            let title = (first["title"] as? String) ?? urlStr
+            let senderName = (first["senderName"] as? String) ?? device.name
+            self.incomingTab = IncomingTabEvent(url: parsedURL, title: title, senderName: senderName)
+            break
         }
     }
 
