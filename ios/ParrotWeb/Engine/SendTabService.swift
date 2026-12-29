@@ -250,8 +250,9 @@ final class SendTabService: ObservableObject {
         }
     }
 
-    private func handleIncomingHTTPConnection(_ connection: NWConnection) {
-        connection.start(queue: queue)
+    nonisolated private func handleIncomingHTTPConnection(_ connection: NWConnection) {
+        let q = self.queue
+        connection.start(queue: q)
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
             defer { connection.cancel() }
             guard let data,
@@ -310,6 +311,7 @@ final class SendTabService: ObservableObject {
         let params = NWParameters()
         params.includePeerToPeer = true
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: Self.bonjourServiceType, domain: nil), using: params)
+        let localId = self.deviceId
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             for result in results {
                 if case .service(let name, _, _, _) = result.endpoint {
@@ -321,7 +323,7 @@ final class SendTabService: ObservableObject {
                         platform = record["platform"] ?? "Device"
                         token = record["token"] ?? ""
                     }
-                    self?.resolveBonjourEndpoint(result.endpoint, id: id, name: name, platform: platform, token: token)
+                    self?.resolveBonjourEndpoint(result.endpoint, id: id, localDeviceId: localId, name: name, platform: platform, token: token)
                 }
             }
         }
@@ -329,8 +331,8 @@ final class SendTabService: ObservableObject {
         self.bonjourBrowser = browser
     }
 
-    private func resolveBonjourEndpoint(_ endpoint: NWEndpoint, id: String, name: String, platform: String, token: String) {
-        guard id != deviceId else { return }
+    nonisolated private func resolveBonjourEndpoint(_ endpoint: NWEndpoint, id: String, localDeviceId: String, name: String, platform: String, token: String) {
+        guard id != localDeviceId else { return }
         let conn = NWConnection(to: endpoint, using: .tcp)
         conn.stateUpdateHandler = { [weak self] state in
             if case .ready = state {
@@ -355,7 +357,7 @@ final class SendTabService: ObservableObject {
                 conn.cancel()
             }
         }
-        conn.start(queue: queue)
+        conn.start(queue: self.queue)
     }
 
     private func startBeaconBroadcast() {
