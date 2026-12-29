@@ -29,6 +29,34 @@ enum PageScripts {
           obs.observe({ entryTypes: ['resource'] });
         } catch (e) {}
       }
+
+      function findImageUrl(el) {
+        var cur = el;
+        for (var i = 0; i < 4 && cur; i++) {
+          if (cur.tagName === 'IMG') {
+            var src = cur.currentSrc || cur.src;
+            if (src && /^https?:/i.test(src)) return src;
+          }
+          if (cur.tagName === 'PICTURE') {
+            var img = cur.querySelector('img');
+            if (img) {
+              var psrc = img.currentSrc || img.src;
+              if (psrc && /^https?:/i.test(psrc)) return psrc;
+            }
+          }
+          cur = cur.parentElement;
+        }
+        return '';
+      }
+
+      function reportContextImage(ev) {
+        try {
+          var imgUrl = findImageUrl(ev.target);
+          window.webkit.messageHandlers.parrotBridge.postMessage({ type: 'contextImage', url: imgUrl });
+        } catch (e) {}
+      }
+      document.addEventListener('touchstart', reportContextImage, { capture: true, passive: true });
+      document.addEventListener('contextmenu', reportContextImage, { capture: true, passive: true });
     })();
     """
 

@@ -96,6 +96,16 @@ struct BrowserRootView: View {
                 .tint(settings.accentColor)
         }
         .sheet(isPresented: Binding(
+            get: { model.activePopupWebView != nil },
+            set: { if !$0 { model.activePopupWebView = nil } }
+        )) {
+            if let popupWebView = model.activePopupWebView {
+                LivePopupWebViewSheet(webView: popupWebView) {
+                    model.activePopupWebView = nil
+                }
+            }
+        }
+        .sheet(isPresented: Binding(
             get: { model.shareItems != nil },
             set: { if !$0 { model.shareItems = nil } }
         )) {
@@ -225,6 +235,41 @@ struct ShareActivitySheet: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+struct LivePopupWebViewSheet: View {
+    let webView: WKWebView
+    let onClose: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ExistingWebViewRepresentable(webView: webView)
+                .navigationTitle(webView.url?.host ?? "Sign In")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Close") { onClose() }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            webView.reload()
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                    }
+                }
+        }
+    }
+}
+
+private struct ExistingWebViewRepresentable: UIViewRepresentable {
+    let webView: WKWebView
+
+    func makeUIView(context: Context) -> WKWebView {
+        webView
+    }
+
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
 struct OAuthPopupSheet: View {

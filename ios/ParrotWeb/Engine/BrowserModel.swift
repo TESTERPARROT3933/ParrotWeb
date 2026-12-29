@@ -37,6 +37,7 @@ final class BrowserModel: ObservableObject {
     @Published var shouldFocusOmnibox: Bool = false
 
     @Published var activeSheet: AppSheet?
+    @Published var activePopupWebView: WKWebView?
     @Published var jsAlert: JSAlertRequest?
     @Published var permissionPrompt: PermissionPromptRequest?
     @Published var shareItems: [Any]?
@@ -231,8 +232,13 @@ final class BrowserModel: ObservableObject {
         tab.onOpenNewTab = { [weak self] linkURL, linkMode in
             _ = self?.createTab(mode: linkMode, url: linkURL, select: true)
         }
-        tab.onOpenOAuthPopup = { [weak self] oauthURL in
-            self?.activeSheet = .oauthPopup(url: oauthURL)
+        tab.onOpenPopupWebView = { [weak self] popupWebView in
+            self?.activePopupWebView = popupWebView
+        }
+        tab.onClosePopupWebView = { [weak self] popupWebView in
+            if self?.activePopupWebView === popupWebView {
+                self?.activePopupWebView = nil
+            }
         }
         tab.onJSAlert = { [weak self] alert in
             self?.jsAlert = alert
@@ -446,9 +452,23 @@ final class BrowserModel: ObservableObject {
         case .createQRCode(let url, let title):
             activeSheet = .qrGenerator(url: url.absoluteString, title: title)
         case .saveImage(let url):
-            UIPasteboard.general.string = url.absoluteString
-            showToast("Image URL copied")
+            Task {
+                await saveImageToPhotos(from: url)
+            }
         }
+    }
+
+    private func saveImageToPhotos(from url: URL) async {
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            if let image = UIImage(data: data) {
+                UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+                showToast("Image saved to Photos")
+                return
+            }
+        } catch {}
+        UIPasteboard.general.string = url.absoluteString
+        showToast("Image URL copied")
     }
 
     // MARK: - Workspaces & Tab Groups

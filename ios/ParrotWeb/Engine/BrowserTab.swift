@@ -36,10 +36,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     private var observations: [NSKeyValueObservation] = []
     private weak var refreshControl: UIRefreshControl?
     private var lastScrollOffsetY: CGFloat = 0
+    private var lastTouchedImageURL: URL?
+    private var lastTouchedImageAt: Date = .distantPast
 
     // Callbacks wired by BrowserModel
     var onOpenNewTab: ((URL, BrowsingMode) -> Void)?
-    var onOpenOAuthPopup: ((URL) -> Void)?
+    var onOpenPopupWebView: ((WKWebView) -> Void)?
+    var onClosePopupWebView: ((WKWebView) -> Void)?
     var onContextAction: ((ContextMenuAction) -> Void)?
     var onDidCommitNavigation: ((BrowserTab, URL, String) -> Void)?
     var onJSAlert: ((JSAlertRequest) -> Void)?
@@ -76,8 +79,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         config.allowsPictureInPictureMediaPlayback = true
         config.allowsAirPlayForMediaPlayback = true
         config.preferences.isElementFullscreenEnabled = true
+        config.preferences.javaScriptCanOpenWindowsAutomatically = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
-        config.applicationNameForUserAgent = "Version/17.5 Safari/605.1.15 ParrotWeb/1.0"
+        config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
 
         let userContentController = WKUserContentController()
         userContentController.addUserScript(PageScripts.makeTrackerObserverUserScript())
@@ -457,6 +461,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             Task { @MainActor in
                 self.blockedCount = max(self.blockedCount, count)
             }
+        } else if type == "contextImage", let urlString = body["url"] as? String {
+            Task { @MainActor in
+                if !urlString.isEmpty, let parsed = URL(string: urlString) {
+                    self.lastTouchedImageURL = parsed
+                    self.lastTouchedImageAt = Date()
+                } else {
+                    self.lastTouchedImageURL = nil
+                }
+            }
         }
     }
 
@@ -561,15 +574,35 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        guard let targetURL = navigationAction.request.url else { return nil }
-        Task { @MainActor in
-            if URLResolver.isOAuthURL(targetURL) {
-                self.onOpenOAuthPopup?(targetURL)
-            } else {
+        // Regular link clicks with target="_blank" open cleanly in a new tab (unless it's an OAuth/auth flow).
+        if navigationAction.navigationType == .linkActivated,
+           let targetURL = navigationAction.request.url,
+           !URLResolver.isOAuthURL(targetURL) {
+            Task { @MainActor in
                 self.onOpenNewTab?(targetURL, self.mode)
             }
+            return nil
         }
-        return nil
+
+        // For window.open() / OAuth / Google / Instagram / Apple web logins:
+        // MUST synchronously return a WKWebView built with the EXACT `configuration` WebKit passed in
+        // so `window.opener`, `postMessage`, cookies, and `window.close()` work natively!
+        return MainActor.assumeIsolated {
+            let popup = WKWebView(frame: .zero, configuration: configuration)
+            popup.uiDelegate = self
+            popup.allowsBackForwardNavigationGestures = true
+            popup.customUserAgent = webView.customUserAgent
+            self.onOpenPopupWebView?(popup)
+            return popup
+        }
+    }
+
+    nonisolated func webViewDidClose(_ webView: WKWebView) {
+        Task { @MainActor in
+            if webView !== self.webView {
+                self.onClosePopupWebView?(webView)
+            }
+        }
     }
 
     nonisolated func webView(
@@ -657,43 +690,71 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
         completionHandler: @escaping (UIContextMenuConfiguration?) -> Void
     ) {
-        guard let linkURL = elementInfo.linkURL else {
-            completionHandler(nil)
-            return
-        }
-        let config = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
-            var actions: [UIAction] = [
-                UIAction(title: "Open in New Tab", image: UIImage(systemName: "plus.square.on.square")) { _ in
-                    Task { @MainActor in self?.onContextAction?(.openInNewTab(linkURL)) }
-                },
-                UIAction(title: "Open in Incognito", image: UIImage(systemName: "eye.slash")) { _ in
-                    Task { @MainActor in self?.onContextAction?(.openInIncognito(linkURL)) }
-                },
-                UIAction(title: "Open in Parrot Mode", image: UIImage(systemName: "shield.lefthalf.filled")) { _ in
-                    Task { @MainActor in self?.onContextAction?(.openInParrotMode(linkURL)) }
-                }
-            ]
-
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                actions.append(UIAction(title: "Open in Split View", image: UIImage(systemName: "rectangle.split.2x1")) { _ in
-                    Task { @MainActor in self?.onContextAction?(.openInSplitView(linkURL)) }
-                })
+        let linkURL = elementInfo.linkURL
+        Task { @MainActor in
+            let imageURL: URL? = (Date().timeIntervalSince(self.lastTouchedImageAt) < 4.0) ? self.lastTouchedImageURL : nil
+            guard linkURL != nil || imageURL != nil else {
+                completionHandler(nil)
+                return
             }
 
-            actions.append(contentsOf: [
-                UIAction(title: "Copy Link", image: UIImage(systemName: "doc.on.doc")) { _ in
-                    Task { @MainActor in self?.onContextAction?(.copyLink(linkURL)) }
-                },
-                UIAction(title: "Share", image: UIImage(systemName: "square.and.arrow.up")) { _ in
-                    Task { @MainActor in self?.onContextAction?(.shareURL(linkURL)) }
-                },
-                UIAction(title: "Create QR Code", image: UIImage(systemName: "qrcode")) { _ in
-                    Task { @MainActor in self?.onContextAction?(.createQRCode(linkURL, linkURL.host ?? "Link")) }
-                }
-            ])
+            let title = linkURL?.host ?? imageURL?.host ?? "Item"
+            let config = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+                var actions: [UIAction] = []
 
-            return UIMenu(title: linkURL.host ?? linkURL.absoluteString, children: actions)
+                if let imageURL {
+                    actions.append(contentsOf: [
+                        UIAction(title: "Open Image in New Tab", image: UIImage(systemName: "photo.on.rectangle")) { _ in
+                            Task { @MainActor in self?.onContextAction?(.openInNewTab(imageURL)) }
+                        },
+                        UIAction(title: "Save Image to Photos", image: UIImage(systemName: "square.and.arrow.down")) { _ in
+                            Task { @MainActor in self?.onContextAction?(.saveImage(imageURL)) }
+                        },
+                        UIAction(title: "Copy Image Address", image: UIImage(systemName: "doc.on.doc")) { _ in
+                            Task { @MainActor in self?.onContextAction?(.copyLink(imageURL)) }
+                        }
+                    ])
+                }
+
+                if let linkURL {
+                    actions.append(contentsOf: [
+                        UIAction(title: "Open Link in New Tab", image: UIImage(systemName: "plus.square.on.square")) { _ in
+                            Task { @MainActor in self?.onContextAction?(.openInNewTab(linkURL)) }
+                        },
+                        UIAction(title: "Open in Incognito", image: UIImage(systemName: "eye.slash")) { _ in
+                            Task { @MainActor in self?.onContextAction?(.openInIncognito(linkURL)) }
+                        },
+                        UIAction(title: "Open in Parrot Mode", image: UIImage(systemName: "shield.lefthalf.filled")) { _ in
+                            Task { @MainActor in self?.onContextAction?(.openInParrotMode(linkURL)) }
+                        }
+                    ])
+
+                    if UIDevice.current.userInterfaceIdiom == .pad {
+                        actions.append(UIAction(title: "Open in Split View", image: UIImage(systemName: "rectangle.split.2x1")) { _ in
+                            Task { @MainActor in self?.onContextAction?(.openInSplitView(linkURL)) }
+                        })
+                    }
+
+                    actions.append(contentsOf: [
+                        UIAction(title: "Copy Link", image: UIImage(systemName: "link")) { _ in
+                            Task { @MainActor in self?.onContextAction?(.copyLink(linkURL)) }
+                        },
+                        UIAction(title: "Share", image: UIImage(systemName: "square.and.arrow.up")) { _ in
+                            Task { @MainActor in self?.onContextAction?(.shareURL(linkURL)) }
+                        },
+                        UIAction(title: "Create QR Code", image: UIImage(systemName: "qrcode")) { _ in
+                            Task { @MainActor in self?.onContextAction?(.createQRCode(linkURL, linkURL.host ?? "Link")) }
+                        }
+                    ])
+                } else if let imageURL {
+                    actions.append(UIAction(title: "Share Image Link", image: UIImage(systemName: "square.and.arrow.up")) { _ in
+                        Task { @MainActor in self?.onContextAction?(.shareURL(imageURL)) }
+                    })
+                }
+
+                return UIMenu(title: title, children: actions)
+            }
+            completionHandler(config)
         }
-        completionHandler(config)
     }
 }

@@ -16,21 +16,25 @@ struct IPhoneBrowserShell: View {
         let modeTint = ThemePalette.modeTint(for: mode, accent: settings.accentColor)
         let chromeBg = ThemePalette.chromeBackground(for: mode, colorScheme: colorScheme, highContrast: settings.highContrast)
 
-        VStack(spacing: 0) {
+        ZStack(alignment: settings.compactBarPosition == .bottom ? .bottom : .top) {
+            VStack(spacing: 0) {
+                if !isCollapsed && settings.compactBarPosition == .top {
+                    compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                    Divider()
+                }
+
+                if let tab = model.activeTab {
+                    WebPaneView(tab: tab, model: model, settings: settings, isPrimary: true)
+                }
+
+                if !isCollapsed && settings.compactBarPosition == .bottom {
+                    Divider()
+                    compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                }
+            }
+
             if isCollapsed, let tab = model.activeTab {
-                collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-            } else if settings.compactBarPosition == .top {
-                compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                Divider()
-            }
-
-            if let tab = model.activeTab {
-                WebPaneView(tab: tab, model: model, settings: settings, isPrimary: true)
-            }
-
-            if !isCollapsed && settings.compactBarPosition == .bottom {
-                Divider()
-                compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
             }
         }
         .background(chromeBg.ignoresSafeArea())
@@ -45,32 +49,26 @@ struct IPhoneBrowserShell: View {
         }
     }
 
-    private func collapsedDomainBar(tab: BrowserTab, mode: BrowsingMode, modeTint: Color, chromeBg: Color) -> some View {
-        HStack {
-            Spacer()
-            Button {
-                model.isFullscreenChromeHidden = false
-                tab.expandChrome()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
-                        .font(.caption2)
-                        .foregroundStyle(tab.isSecure ? modeTint : .orange)
-                    Text(URLResolver.displayHost(for: tab.url))
-                        .font(.caption.weight(.medium))
-                        .lineLimit(1)
-                        .environment(\.layoutDirection, .leftToRight)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+    private func collapsedDomainBar(tab: BrowserTab, mode: BrowsingMode, modeTint: Color) -> some View {
+        Button {
+            model.isFullscreenChromeHidden = false
+            tab.expandChrome()
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tab.isSecure ? .secondary : .orange)
+                Text(URLResolver.displayHost(for: tab.url))
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .environment(\.layoutDirection, .leftToRight)
             }
-            .buttonStyle(.plain)
-            Spacer()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(.ultraThinMaterial, in: Capsule())
         }
+        .buttonStyle(.plain)
         .padding(.vertical, 4)
-        .background(chromeBg.opacity(0.92))
     }
 
     private func compactChrome(mode: BrowsingMode, modeTint: Color, chromeBg: Color) -> some View {
