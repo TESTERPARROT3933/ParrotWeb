@@ -109,7 +109,7 @@ final class BrowserSettings: ObservableObject {
         self.themeMode = ThemeMode(rawValue: defaults.string(forKey: Keys.themeMode) ?? "") ?? .system
         self.accentPreset = AccentPreset(rawValue: defaults.string(forKey: Keys.accentPreset) ?? "") ?? .green
         self.wallpaperPreset = WallpaperPreset(rawValue: defaults.string(forKey: Keys.wallpaperPreset) ?? "") ?? .parrotNight
-        self.tabBarStyle = TabBarStyle(rawValue: defaults.string(forKey: Keys.tabBarStyle) ?? "") ?? .sidebar
+        self.tabBarStyle = TabBarStyle(rawValue: defaults.string(forKey: Keys.tabBarStyle) ?? "") ?? .horizontal
         self.compactBarPosition = CompactBarPosition(rawValue: defaults.string(forKey: Keys.compactBarPosition) ?? "") ?? .bottom
         self.searchEngine = SearchEngine(rawValue: defaults.string(forKey: Keys.searchEngine) ?? "") ?? .duckduckgo
         self.customSearchTemplate = defaults.string(forKey: Keys.customSearchTemplate) ?? ""

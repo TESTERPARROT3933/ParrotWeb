@@ -21,6 +21,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     @Published var faviconImage: UIImage?
     @Published var faviconURL: URL?
     @Published var isChromeCollapsed: Bool = false
+    @Published var chromeCollapseProgress: CGFloat = 0
     @Published var zoomLevel: Double
     @Published var contentMode: SiteContentMode
     @Published var readerModeEnabled: Bool = false
@@ -185,6 +186,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         self.translatedLanguageCode = nil
         self.readerModeEnabled = false
         self.isChromeCollapsed = false
+        self.chromeCollapseProgress = 0
         self.blockedCount = 0
         self.faviconImage = url.host.flatMap { FaviconService.shared.cachedImage(forHost: $0) }
         var request = URLRequest(url: url)
@@ -196,9 +198,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     func expandChrome() {
-        if isChromeCollapsed {
-            isChromeCollapsed = false
-        }
+        isChromeCollapsed = false
+        chromeCollapseProgress = 0
     }
 
     nonisolated func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -211,17 +212,32 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     nonisolated func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate {
-            Task { @MainActor in
+        let offsetY = scrollView.contentOffset.y
+        Task { @MainActor in
+            if !decelerate {
                 self.isUserActivelyDragging = false
             }
+            self.snapChromeCollapse(offsetY: offsetY)
         }
     }
 
     nonisolated func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        let offsetY = scrollView.contentOffset.y
         Task { @MainActor in
             self.isUserActivelyDragging = false
+            self.snapChromeCollapse(offsetY: offsetY)
         }
+    }
+
+    private func snapChromeCollapse(offsetY: CGFloat) {
+        if offsetY <= 10 {
+            chromeCollapseProgress = 0
+            isChromeCollapsed = false
+            return
+        }
+        let shouldCollapse = chromeCollapseProgress >= 0.45
+        chromeCollapseProgress = shouldCollapse ? 1 : 0
+        isChromeCollapsed = shouldCollapse
     }
 
     nonisolated func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -232,34 +248,40 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         let isZooming = scrollView.isZooming || scrollView.isZoomBouncing
         let translation = scrollView.panGestureRecognizer.translation(in: scrollView)
         Task { @MainActor in
+            let delta = offsetY - self.lastScrollY
             defer { self.lastScrollY = offsetY }
+
             guard self.url != nil, contentHeight > frameHeight + 60 else {
-                if self.isChromeCollapsed { self.isChromeCollapsed = false }
+                if self.chromeCollapseProgress != 0 || self.isChromeCollapsed {
+                    self.chromeCollapseProgress = 0
+                    self.isChromeCollapsed = false
+                }
                 return
             }
-            // Restore when scrolled back to the very top
+            // Always restore smoothly at the top of the page
             if offsetY <= 8 {
-                if self.isChromeCollapsed { self.isChromeCollapsed = false }
+                if self.chromeCollapseProgress != 0 || self.isChromeCollapsed {
+                    self.chromeCollapseProgress = 0
+                    self.isChromeCollapsed = false
+                }
                 return
             }
-            // Ignore bottom overscroll bounce so the toolbar never flickers at page end
+            // Ignore bottom overscroll bounce
             if offsetY + frameHeight >= contentHeight - 8 {
                 return
             }
-            // Only react to active vertical user scroll drags (never taps, presses, or pinch-zooms)
+            // Only react to active vertical scroll drags (never taps, presses, or pinch-zooms)
             guard self.isUserActivelyDragging, isDragging, !isZooming else { return }
-            let delta = offsetY - self.lastScrollY
-            // Ignore tiny jitter (< 5pt delta)
-            guard abs(delta) >= 5 else { return }
-            guard abs(translation.y) > abs(translation.x) * 1.3 else { return }
+            guard abs(delta) >= 2 else { return }
+            guard abs(translation.y) > abs(translation.x) * 1.2 else { return }
 
-            let dragDelta = offsetY - self.dragStartOffsetY
-            if delta > 0 && dragDelta > 28 && offsetY > 24 && !self.isChromeCollapsed {
+            let collapseDistance: CGFloat = 68
+            let nextProgress = min(max(self.chromeCollapseProgress + (delta / collapseDistance), 0), 1)
+            self.chromeCollapseProgress = nextProgress
+            if nextProgress >= 0.92 {
                 self.isChromeCollapsed = true
-                self.dragStartOffsetY = offsetY
-            } else if delta < 0 && dragDelta < -20 && self.isChromeCollapsed {
+            } else if nextProgress <= 0.12 {
                 self.isChromeCollapsed = false
-                self.dragStartOffsetY = offsetY
             }
         }
     }
@@ -593,6 +615,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     nonisolated func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         Task { @MainActor in
             self.onAttachDownload?(download, navigationResponse.response.url)
+        }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        Task { @MainActor in
+            // Auto-expand toolbars when navigating to a new page (e.g. tapping a link like "More")
+            self.chromeCollapseProgress = 0
+            self.isChromeCollapsed = false
         }
     }
 

@@ -6,25 +6,34 @@ struct IPhoneBrowserShell: View {
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var isOmniboxFocused: Bool
 
-    private var isCollapsed: Bool {
-        guard let tab = model.activeTab, tab.url != nil else { return false }
-        return (tab.isChromeCollapsed || model.isFullscreenChromeHidden) && !isOmniboxFocused
+    private var collapseProgress: CGFloat {
+        guard let tab = model.activeTab, tab.url != nil, !isOmniboxFocused else { return 0 }
+        if model.isFullscreenChromeHidden { return 1 }
+        return tab.chromeCollapseProgress
     }
 
     var body: some View {
         let mode = model.activeMode
         let modeTint = ThemePalette.modeTint(for: mode, accent: settings.accentColor)
         let chromeBg = ThemePalette.chromeBackground(for: mode, colorScheme: colorScheme, highContrast: settings.highContrast)
+        let progress = collapseProgress
+        let fullBarOpacity = Double(max(0, 1 - progress * 1.5))
+        let compactBarOpacity = Double(max(0, (progress - 0.35) / 0.65))
 
         VStack(spacing: 0) {
             if settings.compactBarPosition == .top {
-                VStack(spacing: 0) {
-                    if isCollapsed, let tab = model.activeTab {
+                ZStack {
+                    compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                        .opacity(fullBarOpacity)
+                        .allowsHitTesting(progress < 0.5)
+
+                    if let tab = model.activeTab, progress > 0.3 {
                         collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
-                    } else {
-                        compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                            .opacity(compactBarOpacity)
+                            .allowsHitTesting(progress >= 0.5)
                     }
                 }
+                .frame(height: 92 - (66 * progress))
                 .clipped()
                 .background(.ultraThinMaterial)
                 Divider()
@@ -36,19 +45,24 @@ struct IPhoneBrowserShell: View {
 
             if settings.compactBarPosition == .bottom {
                 Divider()
-                VStack(spacing: 0) {
-                    if isCollapsed, let tab = model.activeTab {
+                ZStack {
+                    compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                        .opacity(fullBarOpacity)
+                        .allowsHitTesting(progress < 0.5)
+
+                    if let tab = model.activeTab, progress > 0.3 {
                         collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
-                    } else {
-                        compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                            .opacity(compactBarOpacity)
+                            .allowsHitTesting(progress >= 0.5)
                     }
                 }
+                .frame(height: 92 - (66 * progress))
                 .clipped()
                 .background(.ultraThinMaterial)
             }
         }
         .background(chromeBg.ignoresSafeArea())
-        .animation(settings.reducedMotion ? nil : .easeInOut(duration: 0.24), value: isCollapsed)
+        .animation(settings.reducedMotion ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)
         .onChange(of: model.shouldFocusOmnibox) { _, shouldFocus in
             if shouldFocus {
                 model.isFullscreenChromeHidden = false
@@ -60,29 +74,25 @@ struct IPhoneBrowserShell: View {
     }
 
     private func collapsedDomainBar(tab: BrowserTab, mode: BrowsingMode, modeTint: Color) -> some View {
-        HStack {
-            Spacer()
-            Button {
-                model.isFullscreenChromeHidden = false
-                tab.expandChrome()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(tab.isSecure ? Color.secondary : Color.orange)
-                    Text(URLResolver.displayHost(for: tab.url))
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(1)
-                        .environment(\.layoutDirection, .leftToRight)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 5)
-                .liquidGlassCapsule(tint: modeTint, tintOpacity: 0.06)
+        Button {
+            model.isFullscreenChromeHidden = false
+            tab.expandChrome()
+        } label: {
+            HStack(spacing: 5) {
+                Spacer()
+                Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tab.isSecure ? Color.secondary : Color.orange)
+                Text(URLResolver.displayHost(for: tab.url))
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .environment(\.layoutDirection, .leftToRight)
+                Spacer()
             }
-            .buttonStyle(.plain)
-            Spacer()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 5)
+        .buttonStyle(.plain)
     }
 
     private func compactChrome(mode: BrowsingMode, modeTint: Color, chromeBg: Color) -> some View {

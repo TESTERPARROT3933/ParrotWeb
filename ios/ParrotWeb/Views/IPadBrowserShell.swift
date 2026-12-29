@@ -6,35 +6,49 @@ struct IPadBrowserShell: View {
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var isOmniboxFocused: Bool
 
+    private var collapseProgress: CGFloat {
+        guard let tab = model.activeTab, tab.url != nil, !isOmniboxFocused else { return 0 }
+        if model.isFullscreenChromeHidden { return 1 }
+        return tab.chromeCollapseProgress
+    }
+
     private var isCollapsed: Bool {
-        guard let tab = model.activeTab, tab.url != nil else { return false }
-        return (tab.isChromeCollapsed || model.isFullscreenChromeHidden) && !isOmniboxFocused
+        collapseProgress >= 0.85
     }
 
     var body: some View {
         let mode = model.activeMode
         let modeTint = ThemePalette.modeTint(for: mode, accent: settings.accentColor)
         let chromeBg = ThemePalette.chromeBackground(for: mode, colorScheme: colorScheme, highContrast: settings.highContrast)
+        let progress = collapseProgress
+        let tabBarOpacity = Double(max(0, 1 - progress * 1.65))
+        let fullBarOpacity = Double(max(0, 1 - progress * 1.5))
+        let compactBarOpacity = Double(max(0, (progress - 0.35) / 0.65))
 
         VStack(spacing: 0) {
-            // Safe-area-pinned, clipped Firefox-style top chrome container (never overlaps status bar)
+            // Safe-area-pinned, clipped Firefox-style continuous scroll-reactive chrome
             VStack(spacing: 0) {
                 if settings.tabBarStyle == .horizontal {
                     horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
-                        .frame(maxHeight: isCollapsed ? 0 : 40)
-                        .offset(y: isCollapsed ? -36 : 0)
-                        .opacity(isCollapsed ? 0 : 1)
-                        .animation(settings.reducedMotion ? nil : .easeOut(duration: 0.15), value: isCollapsed)
+                        .frame(height: max(0, 38 * (1 - progress)))
+                        .offset(y: -38 * progress)
+                        .opacity(tabBarOpacity)
                         .clipped()
                 }
 
-                if isCollapsed, let tab = model.activeTab {
-                    collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                } else {
+                ZStack {
                     topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                        .transition(.opacity)
+                        .opacity(fullBarOpacity)
+                        .allowsHitTesting(progress < 0.5)
+
+                    if let tab = model.activeTab, progress > 0.3 {
+                        collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
+                            .opacity(compactBarOpacity)
+                            .allowsHitTesting(progress >= 0.5)
+                    }
                 }
+                .frame(height: 50 - (26 * progress))
+                .clipped()
             }
             .clipped()
             .background(.ultraThinMaterial)
@@ -63,7 +77,7 @@ struct IPadBrowserShell: View {
             }
         }
         .background(chromeBg.ignoresSafeArea())
-        .animation(settings.reducedMotion ? nil : .easeInOut(duration: 0.24), value: isCollapsed)
+        .animation(settings.reducedMotion ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)
         .onChange(of: model.shouldFocusOmnibox) { _, shouldFocus in
             if shouldFocus {
                 model.isFullscreenChromeHidden = false
@@ -74,33 +88,29 @@ struct IPadBrowserShell: View {
         }
     }
 
-    // MARK: - Firefox-Style Safe-Area Collapsed Liquid Glass Pill
+    // MARK: - Firefox/Safari-Style Ultra-Slim Translucent Collapsed Strip
 
     private func collapsedDomainBar(tab: BrowserTab, mode: BrowsingMode, modeTint: Color) -> some View {
-        HStack {
-            Spacer()
-            Button {
-                model.isFullscreenChromeHidden = false
-                tab.expandChrome()
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(tab.isSecure ? Color.secondary : Color.orange)
-                    Text(URLResolver.displayHost(for: tab.url))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.primary.opacity(0.94))
-                        .lineLimit(1)
-                        .environment(\.layoutDirection, .leftToRight)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 5)
-                .liquidGlassCapsule(tint: modeTint, tintOpacity: 0.06)
+        Button {
+            model.isFullscreenChromeHidden = false
+            tab.expandChrome()
+        } label: {
+            HStack(spacing: 5) {
+                Spacer()
+                Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tab.isSecure ? Color.secondary : Color.orange)
+                Text(URLResolver.displayHost(for: tab.url))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.primary.opacity(0.92))
+                    .lineLimit(1)
+                    .environment(\.layoutDirection, .leftToRight)
+                Spacer()
             }
-            .buttonStyle(.plain)
-            Spacer()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
         }
-        .padding(.vertical, 4)
+        .buttonStyle(.plain)
     }
 
     // MARK: - Top Omnibox Bar
