@@ -3,9 +3,10 @@ name: Build ParrotWeb iOS & iPadOS (.ipa)
 on:
   workflow_dispatch:
   push:
-    paths:
-      - "ios/**"
-      - ".github/workflows/ios-build.yml"
+    branches:
+      - main
+      - master
+      - ios-build
   pull_request:
     paths:
       - "ios/**"
