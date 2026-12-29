@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(Translation)
+import Translation
+#endif
 
 struct CertificateInspectorSheet: View {
     let tab: BrowserTab?
@@ -104,70 +107,154 @@ struct TranslateSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var targetCode: String = "en"
+    @State private var searchQuery: String = ""
     @State private var isTranslating: Bool = false
+    @State private var showNativeTranslation: Bool = false
+    @State private var nativeTranslationText: String = ""
+
+    private var filteredLanguages: [BrowserLanguage] {
+        let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return BrowserLanguage.all }
+        return BrowserLanguage.all.filter {
+            $0.name.localizedCaseInsensitiveContains(q)
+                || $0.nativeName.localizedCaseInsensitiveContains(q)
+                || $0.code.localizedCaseInsensitiveContains(q)
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            Form {
-                if model.activeMode == .parrotMax {
-                    Section {
-                        Label(
-                            "Cloud translation is disabled in Parrot Mode to guarantee zero third-party data leakage.",
-                            systemImage: "shield.lefthalf.filled"
-                        )
-                        .foregroundStyle(.secondary)
+            translateBody
+                .navigationTitle(L10n.t("translate_page", lang: model.settings.effectiveLanguageCode))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(L10n.t("done", lang: model.settings.effectiveLanguageCode)) { dismiss() }
                     }
-                } else {
-                    Section("Target Language") {
-                        Picker("Translate Page To", selection: $targetCode) {
-                            ForEach(BrowserLanguage.all) { lang in
-                                Text("\(lang.name) (\(lang.nativeName))").tag(lang.code)
-                            }
-                        }
+                }
+                .onAppear {
+                    let pref = model.settings.preferredTranslateTargetCode
+                    targetCode = (pref == L10n.systemLanguageCode) ? model.settings.effectiveLanguageCode : pref
+                }
+        }
+    }
 
+    @ViewBuilder
+    private var translateBody: some View {
+        let listView = List {
+            if let detected = model.activeTab?.detectedLanguageCode, !detected.isEmpty {
+                Section("Detected Page Language") {
+                    let info = BrowserLanguage.language(for: detected)
+                    LabeledContent("Source", value: "\(info.name) (\(detected))")
+                }
+            }
+
+            if let host = model.activeTab?.url?.host, !host.isEmpty {
+                Section("Site Preference (\(host))") {
+                    Picker("Rule", selection: Binding(
+                        get: { model.settings.translationRule(forHost: host) },
+                        set: { model.settings.setTranslationRule($0, forHost: host) }
+                    )) {
+                        ForEach(SiteTranslationRule.allCases) { rule in
+                            Text(rule.title).tag(rule)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+
+            Section("OS-Level On-Device Translation") {
+                Button {
+                    Task {
+                        let snippet = await model.activeTab?.selectedOrExcerptTextForTranslation() ?? ""
+                        if snippet.isEmpty {
+                            model.showToast("No text found on page")
+                        } else {
+                            nativeTranslationText = snippet
+                            showNativeTranslation = true
+                        }
+                    }
+                } label: {
+                    Label("Translate Selection / Snippet with iOS", systemImage: "translate")
+                }
+                .disabled(model.activeTab?.url == nil)
+            }
+
+            if model.activeMode == .parrotMax {
+                Section("Full-Page Translation") {
+                    Label(
+                        "Cloud full-page translation is disabled in Parrot Mode. Use iOS On-Device Translation above.",
+                        systemImage: "shield.lefthalf.filled"
+                    )
+                    .foregroundStyle(.secondary)
+                }
+            } else {
+                Section("Full-Page Translation (\(BrowserLanguage.all.count) Languages)") {
+                    Button {
+                        guard let tab = model.activeTab else { return }
+                        isTranslating = true
+                        Task {
+                            let ok = await tab.translatePage(targetLanguageCode: targetCode)
+                            isTranslating = false
+                            model.showToast(ok ? "Page translated" : "Translation unavailable")
+                            if ok { dismiss() }
+                        }
+                    } label: {
+                        HStack {
+                            Label(
+                                "Translate Page to \(BrowserLanguage.language(for: targetCode).name)",
+                                systemImage: "character.bubble"
+                            )
+                            Spacer()
+                            if isTranslating { ProgressView() }
+                        }
+                    }
+                    .disabled(isTranslating || model.activeTab?.url == nil)
+
+                    if model.activeTab?.isTranslated == true {
+                        Button(L10n.t("restore_original", lang: model.settings.effectiveLanguageCode), role: .destructive) {
+                            model.activeTab?.restoreOriginalPage()
+                            model.showToast("Restored original text")
+                            dismiss()
+                        }
+                    }
+                }
+
+                Section("Choose Language") {
+                    ForEach(filteredLanguages) { lang in
                         Button {
-                            guard let tab = model.activeTab else { return }
-                            isTranslating = true
-                            Task {
-                                let ok = await tab.translatePage(targetLanguageCode: targetCode)
-                                isTranslating = false
-                                model.showToast(ok ? "Page translated" : "Translation unavailable")
-                                if ok { dismiss() }
-                            }
+                            targetCode = lang.code
                         } label: {
                             HStack {
-                                Label("Translate Page", systemImage: "character.bubble")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(lang.name)
+                                        .foregroundStyle(.primary)
+                                    Text(lang.nativeName)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                                 Spacer()
-                                if isTranslating {
-                                    ProgressView()
+                                if targetCode.caseInsensitiveCompare(lang.code) == .orderedSame {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(model.settings.accentColor)
                                 }
                             }
                         }
-                        .disabled(isTranslating || model.activeTab?.url == nil)
-                    }
-
-                    if model.activeTab?.isTranslated == true {
-                        Section {
-                            Button("Restore Original Page", role: .destructive) {
-                                model.activeTab?.restoreOriginalPage()
-                                model.showToast("Restored original text")
-                                dismiss()
-                            }
-                        }
                     }
                 }
-            }
-            .navigationTitle("Translate Page")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
-            }
-            .onAppear {
-                targetCode = model.settings.languageCode
             }
         }
+        .searchable(text: $searchQuery, prompt: "Search \(BrowserLanguage.all.count) languages")
+
+        #if canImport(Translation)
+        if #available(iOS 17.4, *) {
+            listView.translationPresentation(isPresented: $showNativeTranslation, text: nativeTranslationText)
+        } else {
+            listView
+        }
+        #else
+        listView
+        #endif
     }
 }
 

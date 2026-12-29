@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	Apple Default Browser Entitlement:
+	For App Store / Apple-approved signing with the Default Web Browser capability,
+	uncomment the key below and set CODE_SIGN_ENTITLEMENTS = ParrotWeb/Resources/ParrotWeb.entitlements
+	in Release builds. Kept commented by default so unsigned Sideloadly builds succeed cleanly.
+	<key>com.apple.developer.web-browser</key>
+	<true/>
+	-->
+</dict>
+</plist>

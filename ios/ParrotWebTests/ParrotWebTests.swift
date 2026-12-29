@@ -301,4 +301,87 @@ final class ParrotWebTests: XCTestCase {
         // Facebook Login SDK must not be blocked in standard mode
         XCTAssertFalse(ContentBlockerEngine.standardTrackerDomains.contains("connect\\.facebook\\.net"))
     }
+
+    // MARK: - 30 Custom App Icons, Settings Backup, PC Sync, Default Browser & Localization
+
+    func testThirtyCustomAppIconsCatalog() {
+        XCTAssertEqual(AppIconOption.all.count, 30)
+        XCTAssertEqual(Set(AppIconOption.all.map(\.id)).count, 30)
+        XCTAssertEqual(AppIconOption.all.filter { $0.alternateIconName == nil }.count, 1)
+        XCTAssertEqual(AppIconOption.all.filter { $0.alternateIconName != nil }.count, 29)
+        XCTAssertEqual(AppIconOption.options(in: .classic).count, 10)
+        XCTAssertEqual(AppIconOption.options(in: .gradientGlass).count, 6)
+        XCTAssertEqual(AppIconOption.options(in: .artistic).count, 8)
+        XCTAssertEqual(AppIconOption.options(in: .themed).count, 6)
+    }
+
+    @MainActor
+    func testSettingsBackupExportImportAndPCSettingsSync() throws {
+        let suiteName = "ParrotWebSync.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ParrotWebSync-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let settings = BrowserSettings(defaults: defaults)
+        settings.selectedAppIconID = "matrix_terminal"
+        settings.toolbarDensity = .compact
+        settings.customAccentHex = "#FF6B00"
+        settings.blockPopups = true
+
+        let exported = try XCTUnwrap(settings.exportSettingsJSON())
+        settings.resetToDefaults()
+        XCTAssertEqual(settings.selectedAppIconID, "default")
+        XCTAssertEqual(settings.toolbarDensity, .standard)
+
+        XCTAssertTrue(settings.importSettingsJSON(exported))
+        XCTAssertEqual(settings.selectedAppIconID, "matrix_terminal")
+        XCTAssertEqual(settings.toolbarDensity, .compact)
+        XCTAssertEqual(settings.customAccentHex, "#FF6B00")
+        XCTAssertTrue(settings.blockPopups)
+
+        let model = BrowserModel(settings: settings, persistence: PersistenceStore(baseDirectory: tempDir))
+        let snapshot = PCSettingsSnapshot(
+            version: 1,
+            searchEngine: "brave",
+            customSearchTemplate: nil,
+            themeMode: "dark",
+            accentPreset: "purple",
+            customAccentHex: "",
+            adBlockEnabled: true,
+            adBlockAllowlist: ["news.ycombinator.com"],
+            httpsOnlyEnabled: true,
+            defaultZoom: 1.2,
+            languageCode: "th",
+            bookmarks: [PCSettingsSnapshot.SyncBookmark(title: "Parrot", urlString: "https://parrotweb.app", folder: "PC")],
+            quickDials: [PCSettingsSnapshot.SyncQuickDial(title: "Rust", urlString: "https://rust-lang.org", sfSymbol: "globe")]
+        )
+        model.applyPCSettingsSnapshot(snapshot, importSettings: true, importBookmarks: true, importQuickDials: true, importAllowlist: true)
+        XCTAssertEqual(settings.searchEngine, .brave)
+        XCTAssertEqual(settings.themeMode, .dark)
+        XCTAssertTrue(settings.httpsOnlyEnabled)
+        XCTAssertTrue(settings.adBlockAllowlist.contains("news.ycombinator.com"))
+        XCTAssertTrue(model.bookmarks.contains(where: { $0.urlString == "https://parrotweb.app" }))
+        XCTAssertTrue(settings.quickDials.contains(where: { $0.urlString == "https://rust-lang.org" }))
+
+        // Default Browser incoming URL handling
+        let beforeCount = model.tabs.count
+        model.handleIncomingExternalURL(URL(string: "https://swift.org")!)
+        XCTAssertEqual(model.tabs.count, beforeCount + 1)
+        XCTAssertEqual(model.activeTab?.url?.absoluteString, "https://swift.org")
+
+        model.handleIncomingExternalURL(URL(string: "parrotweb://open?url=https%3A%2F%2Fapple.com")!)
+        XCTAssertEqual(model.tabs.count, beforeCount + 2)
+        XCTAssertEqual(model.activeTab?.url?.absoluteString, "https://apple.com")
+    }
+
+    func testLocalizationAndWorldLanguages() {
+        XCTAssertGreaterThanOrEqual(BrowserLanguage.all.count, 60)
+        XCTAssertEqual(L10n.t("settings", lang: "en"), "Settings")
+        XCTAssertEqual(L10n.t("settings", lang: "ar"), "الإعدادات")
+        XCTAssertEqual(L10n.t("settings", lang: "th"), "การตั้งค่า")
+        XCTAssertEqual(L10n.t("settings", lang: "ja"), "設定")
+    }
 }

@@ -345,6 +345,181 @@ enum HistoryClearRange: String, CaseIterable, Identifiable {
     }
 }
 
+enum ToolbarDensity: String, Codable, CaseIterable, Identifiable {
+    case compact
+    case standard
+    case spacious
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .compact: return "Compact"
+        case .standard: return "Standard"
+        case .spacious: return "Spacious"
+        }
+    }
+
+    var iPadBarHeight: CGFloat {
+        switch self {
+        case .compact: return 38
+        case .standard: return 44
+        case .spacious: return 52
+        }
+    }
+
+    var iPadTabStripHeight: CGFloat {
+        switch self {
+        case .compact: return 30
+        case .standard: return 34
+        case .spacious: return 40
+        }
+    }
+}
+
+enum QuickDialGridSize: String, Codable, CaseIterable, Identifiable {
+    case small
+    case medium
+    case large
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .small: return "Small"
+        case .medium: return "Medium"
+        case .large: return "Large"
+        }
+    }
+
+    var minItemWidth: CGFloat {
+        switch self {
+        case .small: return 74
+        case .medium: return 92
+        case .large: return 118
+        }
+    }
+
+    var iconBoxSize: CGFloat {
+        switch self {
+        case .small: return 36
+        case .medium: return 44
+        case .large: return 54
+        }
+    }
+}
+
+enum ToolbarQuickAction: String, Codable, CaseIterable, Identifiable, Hashable {
+    case translate
+    case readerMode
+    case forceDark
+    case sendTab
+    case downloads
+    case splitView
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .translate: return "Translate"
+        case .readerMode: return "Reader Mode"
+        case .forceDark: return "Force Dark"
+        case .sendTab: return "Send Tab"
+        case .downloads: return "Downloads"
+        case .splitView: return "Split View"
+        }
+    }
+
+    var sfSymbol: String {
+        switch self {
+        case .translate: return "character.bubble"
+        case .readerMode: return "doc.plaintext"
+        case .forceDark: return "moon.stars"
+        case .sendTab: return "paperplane"
+        case .downloads: return "arrow.down.circle"
+        case .splitView: return "rectangle.split.2x1"
+        }
+    }
+}
+
+enum StartupBehavior: String, Codable, CaseIterable, Identifiable {
+    case restoreSession
+    case openNewTab
+    case openHomepage
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .restoreSession: return "Restore Last Session"
+        case .openNewTab: return "Open New Tab"
+        case .openHomepage: return "Open Custom Homepage"
+        }
+    }
+}
+
+enum NewTabPosition: String, Codable, CaseIterable, Identifiable {
+    case end
+    case nextToCurrent
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .end: return "At End of Tab Bar"
+        case .nextToCurrent: return "Next to Current Tab"
+        }
+    }
+}
+
+enum LinkOpenBehavior: String, Codable, CaseIterable, Identifiable {
+    case currentTab
+    case newTab
+    case backgroundTab
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .currentTab: return "Current Tab"
+        case .newTab: return "New Tab"
+        case .backgroundTab: return "Background Tab"
+        }
+    }
+}
+
+enum DownloadExportBehavior: String, Codable, CaseIterable, Identifiable {
+    case saveToDownloads
+    case promptShareSheet
+    case openQuickLook
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .saveToDownloads: return "Save to Downloads"
+        case .promptShareSheet: return "Open Share Sheet"
+        case .openQuickLook: return "Preview with Quick Look"
+        }
+    }
+}
+
+enum SiteTranslationRule: String, Codable, CaseIterable, Identifiable {
+    case ask
+    case always
+    case never
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .ask: return "Default"
+        case .always: return "Always Translate"
+        case .never: return "Never Translate"
+        }
+    }
+}
+
 struct BrowserLanguage: Identifiable, Hashable, Codable {
     let code: String
     let name: String
@@ -368,6 +543,12 @@ struct BrowserLanguage: Identifiable, Hashable, Codable {
         BrowserLanguage(code: "he", name: "Hebrew", nativeName: "עברית", isRTL: true),
         BrowserLanguage(code: "fa", name: "Persian", nativeName: "فارسی", isRTL: true),
         BrowserLanguage(code: "ur", name: "Urdu", nativeName: "اردو", isRTL: true),
+        BrowserLanguage(code: "ps", name: "Pashto", nativeName: "پښتو", isRTL: true),
+        BrowserLanguage(code: "sd", name: "Sindhi", nativeName: "سنڌي", isRTL: true),
+        BrowserLanguage(code: "ckb", name: "Kurdish (Sorani)", nativeName: "کوردی", isRTL: true),
+        BrowserLanguage(code: "ug", name: "Uyghur", nativeName: "ئۇيغۇرچە", isRTL: true),
+        BrowserLanguage(code: "yi", name: "Yiddish", nativeName: "ייִדיש", isRTL: true),
+        BrowserLanguage(code: "dv", name: "Dhivehi", nativeName: "ދިވެހި", isRTL: true),
         BrowserLanguage(code: "es", name: "Spanish", nativeName: "Español", isRTL: false),
         BrowserLanguage(code: "fr", name: "French", nativeName: "Français", isRTL: false),
         BrowserLanguage(code: "de", name: "German", nativeName: "Deutsch", isRTL: false),
@@ -379,12 +560,68 @@ struct BrowserLanguage: Identifiable, Hashable, Codable {
         BrowserLanguage(code: "zh-CN", name: "Chinese (Simplified)", nativeName: "简体中文", isRTL: false),
         BrowserLanguage(code: "zh-TW", name: "Chinese (Traditional)", nativeName: "繁體中文", isRTL: false),
         BrowserLanguage(code: "hi", name: "Hindi", nativeName: "हिन्दी", isRTL: false),
+        BrowserLanguage(code: "bn", name: "Bengali", nativeName: "বাংলা", isRTL: false),
+        BrowserLanguage(code: "pa", name: "Punjabi", nativeName: "ਪੰਜਾਬੀ", isRTL: false),
+        BrowserLanguage(code: "ta", name: "Tamil", nativeName: "தமிழ்", isRTL: false),
+        BrowserLanguage(code: "te", name: "Telugu", nativeName: "తెలుగు", isRTL: false),
+        BrowserLanguage(code: "mr", name: "Marathi", nativeName: "मराठी", isRTL: false),
+        BrowserLanguage(code: "gu", name: "Gujarati", nativeName: "ગુજરાતી", isRTL: false),
+        BrowserLanguage(code: "kn", name: "Kannada", nativeName: "ಕನ್ನಡ", isRTL: false),
+        BrowserLanguage(code: "ml", name: "Malayalam", nativeName: "മലയാളം", isRTL: false),
+        BrowserLanguage(code: "si", name: "Sinhala", nativeName: "සිංහල", isRTL: false),
+        BrowserLanguage(code: "ne", name: "Nepali", nativeName: "नेपाली", isRTL: false),
         BrowserLanguage(code: "th", name: "Thai", nativeName: "ไทย", isRTL: false),
         BrowserLanguage(code: "vi", name: "Vietnamese", nativeName: "Tiếng Việt", isRTL: false),
-        BrowserLanguage(code: "tr", name: "Turkish", nativeName: "Türkçe", isRTL: false),
         BrowserLanguage(code: "id", name: "Indonesian", nativeName: "Bahasa Indonesia", isRTL: false),
+        BrowserLanguage(code: "ms", name: "Malay", nativeName: "Bahasa Melayu", isRTL: false),
+        BrowserLanguage(code: "tl", name: "Filipino / Tagalog", nativeName: "Filipino", isRTL: false),
+        BrowserLanguage(code: "km", name: "Khmer", nativeName: "ខ្មែរ", isRTL: false),
+        BrowserLanguage(code: "lo", name: "Lao", nativeName: "ລາວ", isRTL: false),
+        BrowserLanguage(code: "my", name: "Burmese", nativeName: "မြန်မာ", isRTL: false),
+        BrowserLanguage(code: "tr", name: "Turkish", nativeName: "Türkçe", isRTL: false),
         BrowserLanguage(code: "nl", name: "Dutch", nativeName: "Nederlands", isRTL: false),
-        BrowserLanguage(code: "pl", name: "Polish", nativeName: "Polski", isRTL: false)
+        BrowserLanguage(code: "pl", name: "Polish", nativeName: "Polski", isRTL: false),
+        BrowserLanguage(code: "uk", name: "Ukrainian", nativeName: "Українська", isRTL: false),
+        BrowserLanguage(code: "cs", name: "Czech", nativeName: "Čeština", isRTL: false),
+        BrowserLanguage(code: "sk", name: "Slovak", nativeName: "Slovenčina", isRTL: false),
+        BrowserLanguage(code: "ro", name: "Romanian", nativeName: "Română", isRTL: false),
+        BrowserLanguage(code: "hu", name: "Hungarian", nativeName: "Magyar", isRTL: false),
+        BrowserLanguage(code: "el", name: "Greek", nativeName: "Ελληνικά", isRTL: false),
+        BrowserLanguage(code: "sv", name: "Swedish", nativeName: "Svenska", isRTL: false),
+        BrowserLanguage(code: "da", name: "Danish", nativeName: "Dansk", isRTL: false),
+        BrowserLanguage(code: "no", name: "Norwegian", nativeName: "Norsk", isRTL: false),
+        BrowserLanguage(code: "fi", name: "Finnish", nativeName: "Suomi", isRTL: false),
+        BrowserLanguage(code: "bg", name: "Bulgarian", nativeName: "Български", isRTL: false),
+        BrowserLanguage(code: "hr", name: "Croatian", nativeName: "Hrvatski", isRTL: false),
+        BrowserLanguage(code: "sr", name: "Serbian", nativeName: "Српски", isRTL: false),
+        BrowserLanguage(code: "sl", name: "Slovenian", nativeName: "Slovenščina", isRTL: false),
+        BrowserLanguage(code: "lt", name: "Lithuanian", nativeName: "Lietuvių", isRTL: false),
+        BrowserLanguage(code: "lv", name: "Latvian", nativeName: "Latviešu", isRTL: false),
+        BrowserLanguage(code: "et", name: "Estonian", nativeName: "Eesti", isRTL: false),
+        BrowserLanguage(code: "ca", name: "Catalan", nativeName: "Català", isRTL: false),
+        BrowserLanguage(code: "eu", name: "Basque", nativeName: "Euskara", isRTL: false),
+        BrowserLanguage(code: "gl", name: "Galician", nativeName: "Galego", isRTL: false),
+        BrowserLanguage(code: "ga", name: "Irish", nativeName: "Gaeilge", isRTL: false),
+        BrowserLanguage(code: "cy", name: "Welsh", nativeName: "Cymraeg", isRTL: false),
+        BrowserLanguage(code: "is", name: "Icelandic", nativeName: "Íslenska", isRTL: false),
+        BrowserLanguage(code: "ka", name: "Georgian", nativeName: "ქართული", isRTL: false),
+        BrowserLanguage(code: "hy", name: "Armenian", nativeName: "Հայերեն", isRTL: false),
+        BrowserLanguage(code: "az", name: "Azerbaijani", nativeName: "Azərbaycan", isRTL: false),
+        BrowserLanguage(code: "kk", name: "Kazakh", nativeName: "Қазақ", isRTL: false),
+        BrowserLanguage(code: "uz", name: "Uzbek", nativeName: "Oʻzbek", isRTL: false),
+        BrowserLanguage(code: "mn", name: "Mongolian", nativeName: "Монгол", isRTL: false),
+        BrowserLanguage(code: "sw", name: "Swahili", nativeName: "Kiswahili", isRTL: false),
+        BrowserLanguage(code: "am", name: "Amharic", nativeName: "አማርኛ", isRTL: false),
+        BrowserLanguage(code: "ha", name: "Hausa", nativeName: "Hausa", isRTL: false),
+        BrowserLanguage(code: "yo", name: "Yoruba", nativeName: "Yorùbá", isRTL: false),
+        BrowserLanguage(code: "zu", name: "Zulu", nativeName: "isiZulu", isRTL: false),
+        BrowserLanguage(code: "af", name: "Afrikaans", nativeName: "Afrikaans", isRTL: false),
+        BrowserLanguage(code: "sq", name: "Albanian", nativeName: "Shqip", isRTL: false),
+        BrowserLanguage(code: "mk", name: "Macedonian", nativeName: "Македонски", isRTL: false),
+        BrowserLanguage(code: "bs", name: "Bosnian", nativeName: "Bosanski", isRTL: false),
+        BrowserLanguage(code: "mt", name: "Maltese", nativeName: "Malti", isRTL: false),
+        BrowserLanguage(code: "eo", name: "Esperanto", nativeName: "Esperanto", isRTL: false),
+        BrowserLanguage(code: "la", name: "Latin", nativeName: "Latina", isRTL: false)
     ]
 
     static func language(for code: String) -> BrowserLanguage {

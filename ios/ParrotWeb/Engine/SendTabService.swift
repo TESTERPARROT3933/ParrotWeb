@@ -38,6 +38,39 @@ struct IncomingTabEvent: Identifiable, Equatable {
     let receivedAt: Date = Date()
 }
 
+struct PCSettingsSnapshot: Codable, Equatable {
+    struct SyncBookmark: Codable, Equatable {
+        var title: String
+        var urlString: String
+        var folder: String
+    }
+
+    struct SyncQuickDial: Codable, Equatable {
+        var title: String
+        var urlString: String
+        var sfSymbol: String?
+    }
+
+    var version: Int?
+    var searchEngine: String?
+    var customSearchTemplate: String?
+    var themeMode: String?
+    var accentPreset: String?
+    var customAccentHex: String?
+    var adBlockEnabled: Bool?
+    var adBlockAllowlist: [String]?
+    var httpsOnlyEnabled: Bool?
+    var defaultZoom: Double?
+    var languageCode: String?
+    var bookmarks: [SyncBookmark]?
+    var quickDials: [SyncQuickDial]?
+}
+
+struct PCSettingsSnapshotResponse: Codable {
+    var ok: Bool
+    var snapshot: PCSettingsSnapshot?
+}
+
 struct SendTabBeacon: Codable, Equatable {
     var type: String
     var deviceId: String
@@ -211,6 +244,29 @@ final class SendTabService: ObservableObject {
             return false
         } catch {
             return false
+        }
+    }
+
+    func fetchSettingsSnapshot(from device: DiscoveredDevice) async -> PCSettingsSnapshot? {
+        guard let endpoint = URL(string: "http://\(device.host):\(device.port)/settings-snapshot") else {
+            return nil
+        }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "GET"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if !device.token.isEmpty {
+            request.setValue(device.token, forHTTPHeaderField: "X-Parrot-Token")
+        }
+        request.timeoutInterval = 8
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                return nil
+            }
+            let decoded = try JSONDecoder().decode(PCSettingsSnapshotResponse.self, from: data)
+            return decoded.ok ? decoded.snapshot : nil
+        } catch {
+            return nil
         }
     }
 

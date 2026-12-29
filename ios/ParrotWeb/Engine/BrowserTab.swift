@@ -29,6 +29,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     @Published var forceDarkEnabled: Bool = false
     @Published var isTranslated: Bool = false
     @Published var translatedLanguageCode: String?
+    @Published var detectedLanguageCode: String?
     @Published var blockedCount: Int = 0
     @Published var isPinned: Bool
     @Published var groupID: UUID?
@@ -405,6 +406,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
     func translatePage(targetLanguageCode: String) async -> Bool {
         guard mode != .parrotMax else { return false }
+        let effectiveTarget = L10n.resolveEffectiveLanguageCode(targetLanguageCode)
         guard let raw = try? await webView.evaluateJavaScript(PageScripts.extractTranslatableNodesJS) as? [String],
               !raw.isEmpty else {
             return false
@@ -412,33 +414,66 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
         let separator = "\n[[PW_SEG]]\n"
         var translatedAll = Array(repeating: "", count: raw.count)
-        let batchSize = 18
+        let batchSize = 24
+        var batchRanges: [(Int, Int)] = []
+        var idx = 0
+        while idx < raw.count {
+            let end = min(idx + batchSize, raw.count)
+            batchRanges.append((idx, end))
+            idx = end
+        }
 
-        var index = 0
-        while index < raw.count {
-            let end = min(index + batchSize, raw.count)
-            let slice = Array(raw[index..<end])
-            let joined = slice.joined(separator: separator)
-            if let translatedJoined = await Self.requestTranslation(text: joined, targetLanguage: targetLanguageCode) {
-                let parts = translatedJoined.components(separatedBy: "[[PW_SEG]]")
-                for offset in 0..<slice.count {
-                    let translatedPiece = offset < parts.count
-                        ? parts[offset].trimmingCharacters(in: .whitespacesAndNewlines)
-                        : slice[offset]
-                    translatedAll[index + offset] = translatedPiece.isEmpty ? slice[offset] : translatedPiece
-                }
-            } else {
-                for offset in 0..<slice.count {
-                    translatedAll[index + offset] = slice[offset]
+        var detectedSource: String?
+        await withTaskGroup(of: (Int, [String], String?).self) { group in
+            for (start, end) in batchRanges {
+                let slice = Array(raw[start..<end])
+                let joined = slice.joined(separator: separator)
+                group.addTask {
+                    if let result = await Self.requestTranslation(text: joined, targetLanguage: effectiveTarget) {
+                        let parts = result.text.components(separatedBy: "[[PW_SEG]]")
+                        var mapped: [String] = []
+                        for offset in 0..<slice.count {
+                            let piece = offset < parts.count
+                                ? parts[offset].trimmingCharacters(in: .whitespacesAndNewlines)
+                                : slice[offset]
+                            mapped.append(piece.isEmpty ? slice[offset] : piece)
+                        }
+                        return (start, mapped, result.detectedLanguage)
+                    }
+                    return (start, slice, nil)
                 }
             }
-            index = end
+
+            for await (start, mapped, detected) in group {
+                if detectedSource == nil, let detected, !detected.isEmpty {
+                    detectedSource = detected
+                }
+                for (offset, val) in mapped.enumerated() where start + offset < translatedAll.count {
+                    translatedAll[start + offset] = val
+                }
+            }
         }
 
         _ = try? await webView.evaluateJavaScript(PageScripts.applyTranslatedTextsJS(translatedAll))
+        _ = try? await webView.evaluateJavaScript(PageScripts.installTranslationMutationObserverJS)
         self.isTranslated = true
-        self.translatedLanguageCode = targetLanguageCode
+        self.translatedLanguageCode = effectiveTarget
+        if let detectedSource {
+            self.detectedLanguageCode = detectedSource
+        }
         return true
+    }
+
+    func selectedOrExcerptTextForTranslation() async -> String {
+        let js = """
+        (function() {
+          var sel = window.getSelection ? String(window.getSelection()).trim() : '';
+          if (sel.length > 0) return sel.slice(0, 2000);
+          var body = document.body ? (document.body.innerText || '').trim() : '';
+          return body.slice(0, 1200);
+        })();
+        """
+        return (try? await webView.evaluateJavaScript(js) as? String) ?? ""
     }
 
     func restoreOriginalPage() {
@@ -447,7 +482,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         translatedLanguageCode = nil
     }
 
-    private static func requestTranslation(text: String, targetLanguage: String) async -> String? {
+    private struct TranslationAPIResult {
+        let text: String
+        let detectedLanguage: String?
+    }
+
+    private static func requestTranslation(text: String, targetLanguage: String) async -> TranslationAPIResult? {
         guard var components = URLComponents(string: "https://translate.googleapis.com/translate_a/single") else {
             return nil
         }
@@ -475,7 +515,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 guard let pair = item as? [Any], let translated = pair.first as? String else { return nil }
                 return translated
             }
-            return pieces.joined()
+            let detected = root.count > 2 ? (root[2] as? String) : nil
+            return TranslationAPIResult(text: pieces.joined(), detectedLanguage: detected)
         } catch {
             return nil
         }
@@ -543,7 +584,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         } else if type == "imageTapped", let urlString = body["url"] as? String, let parsed = URL(string: urlString) {
             let alt = (body["alt"] as? String) ?? ""
             Task { @MainActor in
-                self.onImageTapped?(parsed, alt)
+                if self.onRequestSettings?().tapImageActionsEnabled ?? true {
+                    self.onImageTapped?(parsed, alt)
+                }
+            }
+        } else if type == "dynamicContentAdded" {
+            Task { @MainActor in
+                if self.isTranslated, let target = self.translatedLanguageCode {
+                    _ = await self.translatePage(targetLanguageCode: target)
+                }
             }
         }
     }
@@ -558,9 +607,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     ) {
         Task { @MainActor in
             let host = navigationAction.request.url?.host
+            let settings = self.onRequestSettings?()
+            preferences.allowsContentJavaScript = settings?.javascriptAllowed(forHost: host) ?? true
             let effectiveContentMode: SiteContentMode = {
                 if self.contentMode != .auto { return self.contentMode }
-                return self.onRequestSettings?().contentMode(forHost: host) ?? .auto
+                return settings?.contentMode(forHost: host) ?? .auto
             }()
             switch effectiveContentMode {
             case .desktop:
@@ -587,8 +638,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 // Never cancel & re-GET non-GET requests (POST login forms, SAML assertions, OAuth callbacks).
                 let method = (navigationAction.request.httpMethod ?? "GET").uppercased()
                 if method == "GET", navigationAction.targetFrame?.isMainFrame == true {
-                    let httpsOnly = self.onRequestSettings?().httpsOnlyEnabled ?? false
-                    let sanitized = URLResolver.sanitizeURL(targetURL, mode: self.mode, httpsOnly: httpsOnly)
+                    let httpsOnly = settings?.httpsOnlyEnabled ?? false
+                    var sanitized = URLResolver.sanitizeURL(targetURL, mode: self.mode, httpsOnly: httpsOnly)
+                    if self.mode == .normal && (settings?.stripTrackingParamsNormalMode ?? false) {
+                        sanitized = URLResolver.stripTrackingParameters(from: sanitized)
+                    }
                     if sanitized != targetURL {
                         decisionHandler(.cancel, preferences)
                         if webView === self.webView {
@@ -651,11 +705,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             self.inspectServerTrust()
             let host = webView.url?.host
             if let settings = self.onRequestSettings?() {
+                webView.allowsBackForwardNavigationGestures = settings.edgeSwipeNavigationEnabled
+                webView.scrollView.refreshControl = settings.pullToRefreshEnabled ? self.refreshControl : nil
                 let targetZoom = settings.zoom(forHost: host)
                 self.applyZoom(targetZoom)
                 let dark = settings.forceDark(forHost: host)
                 if dark || self.forceDarkEnabled {
                     self.setForceDark(dark)
+                }
+                if self.mode != .parrotMax, settings.translationRule(forHost: host) == .always {
+                    let target = settings.preferredTranslateTargetCode == L10n.systemLanguageCode
+                        ? settings.effectiveLanguageCode
+                        : settings.preferredTranslateTargetCode
+                    Task { _ = await self.translatePage(targetLanguageCode: target) }
                 }
             }
             if let currentURL = webView.url {
@@ -701,6 +763,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             Task { @MainActor in
                 self.onOpenNewTab?(targetURL, self.mode)
             }
+            return nil
+        }
+
+        // Respect user's Block Pop-ups setting for non-auth popups, while ALWAYS allowing OAuth/SSO logins
+        let shouldBlockNonAuthPopup = MainActor.assumeIsolated { () -> Bool in
+            let block = self.onRequestSettings?().blockPopups ?? false
+            guard block, !isFromPopup else { return false }
+            if let url = navigationAction.request.url, URLResolver.isOAuthURL(url) {
+                return false
+            }
+            return navigationAction.navigationType != .linkActivated
+        }
+        if shouldBlockNonAuthPopup {
             return nil
         }
 

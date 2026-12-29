@@ -190,20 +190,47 @@ enum PageScripts {
       var skip = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, CODE: 1, PRE: 1, SVG: 1, TEXTAREA: 1, INPUT: 1 };
       window.__pwTransNodes = window.__pwTransNodes || [];
       window.__pwTransOriginals = window.__pwTransOriginals || [];
-      if (window.__pwTransNodes.length === 0) {
-        var walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, null);
-        var node;
-        while ((node = walker.nextNode())) {
-          var parent = node.parentElement;
-          if (!parent || skip[parent.tagName]) continue;
-          var txt = node.nodeValue || '';
-          if (txt.trim().length < 2) continue;
-          window.__pwTransNodes.push(node);
-          window.__pwTransOriginals.push(txt);
-          if (window.__pwTransNodes.length >= 160) break;
-        }
+      window.__pwTransSeen = window.__pwTransSeen || new WeakSet();
+      var walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, null);
+      var node;
+      while ((node = walker.nextNode())) {
+        if (window.__pwTransSeen.has(node)) continue;
+        var parent = node.parentElement;
+        if (!parent || skip[parent.tagName]) continue;
+        var txt = node.nodeValue || '';
+        if (txt.trim().length < 2) continue;
+        window.__pwTransSeen.add(node);
+        window.__pwTransNodes.push(node);
+        window.__pwTransOriginals.push(txt);
+        if (window.__pwTransNodes.length >= 600) break;
       }
       return window.__pwTransOriginals;
+    })();
+    """
+
+    static let installTranslationMutationObserverJS = """
+    (function() {
+      if (window.__pwTransObserver) return;
+      var debounce = null;
+      window.__pwTransObserver = new MutationObserver(function(mutations) {
+        var added = false;
+        for (var i = 0; i < mutations.length; i++) {
+          if (mutations[i].addedNodes && mutations[i].addedNodes.length > 0) {
+            added = true;
+            break;
+          }
+        }
+        if (!added) return;
+        clearTimeout(debounce);
+        debounce = setTimeout(function() {
+          try {
+            window.webkit.messageHandlers.parrotBridge.postMessage({ type: 'dynamicContentAdded' });
+          } catch (e) {}
+        }, 900);
+      });
+      if (document.body) {
+        window.__pwTransObserver.observe(document.body, { childList: true, subtree: true });
+      }
     })();
     """
 
@@ -226,6 +253,10 @@ enum PageScripts {
 
     static let restoreTranslatedPageJS = """
     (function() {
+      if (window.__pwTransObserver) {
+        window.__pwTransObserver.disconnect();
+        window.__pwTransObserver = null;
+      }
       var nodes = window.__pwTransNodes || [];
       var origs = window.__pwTransOriginals || [];
       for (var i = 0; i < Math.min(nodes.length, origs.length); i++) {

@@ -1,43 +1,78 @@
 import PhotosUI
 import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @ObservedObject var model: BrowserModel
     @ObservedObject var settings: BrowserSettings
     @Environment(\.dismiss) private var dismiss
 
-    @State private var confirmClearData: Bool = false
     @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var showClearDataSheet: Bool = false
+    @State private var clearCache: Bool = true
+    @State private var clearCookies: Bool = true
+    @State private var clearHistory: Bool = false
+    @State private var clearSiteData: Bool = true
+    @State private var confirmResetDefaults: Bool = false
+    @State private var showImportPicker: Bool = false
+    @State private var newAllowlistHost: String = ""
+
+    private var lang: String { settings.effectiveLanguageCode }
 
     var body: some View {
         NavigationStack {
             Form {
+                appIconAndDefaultBrowserSection
+                pcSyncSection
+                generalStartupSection
                 searchSection
                 appearanceSection
+                toolbarSection
+                newTabSection
                 privacySection
+                browsingGesturesSection
                 siteDisplaySection
+                downloadsSection
                 languageSection
                 accessibilitySection
+                backupResetSection
             }
-            .navigationTitle("Settings")
+            .navigationTitle(L10n.t("settings", lang: lang))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
+                    Button(L10n.t("done", lang: lang)) { dismiss() }
                 }
             }
+            .sheet(isPresented: $showClearDataSheet) {
+                clearDataSheet
+            }
             .confirmationDialog(
-                "Clear all website caches, cookies, and browsing history?",
-                isPresented: $confirmClearData,
+                "Reset all ParrotWeb settings to default values?",
+                isPresented: $confirmResetDefaults,
                 titleVisibility: .visible
             ) {
-                Button("Clear Cookies & Cache Only", role: .destructive) {
-                    Task { await model.clearWebsiteData(includeHistory: false) }
-                }
-                Button("Clear Everything Including History", role: .destructive) {
-                    Task { await model.clearWebsiteData(includeHistory: true) }
+                Button("Reset to Defaults", role: .destructive) {
+                    settings.resetToDefaults()
+                    model.showToast("Settings reset to defaults")
                 }
                 Button("Cancel", role: .cancel) {}
+            }
+            .fileImporter(
+                isPresented: $showImportPicker,
+                allowedContentTypes: [.json],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result, let fileURL = urls.first {
+                    let granted = fileURL.startAccessingSecurityScopedResource()
+                    defer { if granted { fileURL.stopAccessingSecurityScopedResource() } }
+                    if let data = try? Data(contentsOf: fileURL), settings.importSettingsJSON(data) {
+                        model.showToast("Settings imported")
+                    } else {
+                        model.showToast("Invalid settings JSON")
+                    }
+                }
             }
             .onChange(of: selectedPhotoItem) { _, newItem in
                 guard let newItem else { return }
@@ -46,6 +81,86 @@ struct SettingsView: View {
                         settings.saveCustomWallpaperData(data)
                         model.showToast("Custom wallpaper applied")
                     }
+                }
+            }
+        }
+    }
+
+    private var appIconAndDefaultBrowserSection: some View {
+        Section(L10n.t("default_browser", lang: lang)) {
+            NavigationLink {
+                AppIconPickerView(model: model, settings: settings)
+            } label: {
+                let currentIcon = AppIconOption.option(forID: settings.selectedAppIconID)
+                HStack(spacing: 12) {
+                    Image(currentIcon.previewAssetName)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 36, height: 36)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.t("app_icon", lang: lang))
+                        Text("\(currentIcon.title) (30 styles)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            } label: {
+                Label(L10n.t("set_default_browser", lang: lang), systemImage: "safari")
+            }
+
+            Text(L10n.t("default_browser_desc", lang: lang))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var pcSyncSection: some View {
+        Section("ParrotWeb PC Sync") {
+            NavigationLink {
+                SyncFromPCSheet(model: model, service: model.sendTabService)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(L10n.t("sync_from_pc", lang: lang), systemImage: "laptopcomputer.and.ipad")
+                    Text(L10n.t("sync_from_pc_desc", lang: lang))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var generalStartupSection: some View {
+        Section(L10n.t("general_startup", lang: lang)) {
+            Picker("On Startup", selection: $settings.startupBehavior) {
+                ForEach(StartupBehavior.allCases) { item in
+                    Text(item.title).tag(item)
+                }
+            }
+
+            if settings.startupBehavior == .openHomepage {
+                TextField("https://duckduckgo.com", text: $settings.customHomepageURL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+
+            Picker("Default Mode", selection: $settings.defaultBrowsingMode) {
+                ForEach(BrowsingMode.allCases) { mode in
+                    Label(mode.title, systemImage: mode.sfSymbol).tag(mode)
+                }
+            }
+
+            Picker("New Tab Position", selection: $settings.newTabPosition) {
+                ForEach(NewTabPosition.allCases) { pos in
+                    Text(pos.title).tag(pos)
                 }
             }
         }
@@ -69,7 +184,7 @@ struct SettingsView: View {
     }
 
     private var appearanceSection: some View {
-        Section("Appearance & Layout") {
+        Section(L10n.t("appearance_layout", lang: lang)) {
             Picker("Theme", selection: $settings.themeMode) {
                 ForEach(ThemeMode.allCases) { theme in
                     Text(theme.title).tag(theme)
@@ -77,7 +192,7 @@ struct SettingsView: View {
             }
             .pickerStyle(.segmented)
 
-            Picker("Accent Color", selection: $settings.accentPreset) {
+            Picker("Accent Preset", selection: $settings.accentPreset) {
                 ForEach(AccentPreset.allCases) { preset in
                     HStack {
                         Circle()
@@ -87,6 +202,17 @@ struct SettingsView: View {
                     }
                     .tag(preset)
                 }
+            }
+
+            HStack {
+                Text("Custom Accent Hex")
+                Spacer()
+                TextField("#22C55E", text: $settings.customAccentHex)
+                    .multilineTextAlignment(.trailing)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .frame(width: 110)
+                    .environment(\.layoutDirection, .leftToRight)
             }
 
             Picker("New Tab Wallpaper", selection: $settings.wallpaperPreset) {
@@ -130,34 +256,112 @@ struct SettingsView: View {
         }
     }
 
+    private var toolbarSection: some View {
+        Section(L10n.t("toolbar_customization", lang: lang)) {
+            Picker("Toolbar Density", selection: $settings.toolbarDensity) {
+                ForEach(ToolbarDensity.allCases) { density in
+                    Text(density.title).tag(density)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            VStack(alignment: .leading) {
+                Text("Liquid Glass Tint: \(Int(settings.glassIntensity * 100))%")
+                Slider(value: $settings.glassIntensity, in: 0.0...0.28, step: 0.02)
+            }
+
+            Toggle("Auto-Collapse Toolbar on Scroll", isOn: $settings.autoCollapseToolbarOnScroll)
+
+            DisclosureGroup("Pinned Toolbar Actions (\(settings.pinnedToolbarActions.count))") {
+                ForEach(ToolbarQuickAction.allCases) { action in
+                    Toggle(isOn: Binding(
+                        get: { settings.pinnedToolbarActions.contains(action) },
+                        set: { _ in settings.togglePinnedAction(action) }
+                    )) {
+                        Label(action.title, systemImage: action.sfSymbol)
+                    }
+                }
+            }
+        }
+    }
+
+    private var newTabSection: some View {
+        Section(L10n.t("new_tab_page", lang: lang)) {
+            Toggle("Show Quick Dial", isOn: $settings.showQuickDial)
+            if settings.showQuickDial {
+                Picker("Quick Dial Grid Size", selection: $settings.quickDialGridSize) {
+                    ForEach(QuickDialGridSize.allCases) { size in
+                        Text(size.title).tag(size)
+                    }
+                }
+                .pickerStyle(.segmented)
+            }
+            Toggle("Show ParrotWeb Logo", isOn: $settings.showNewTabLogo)
+            Toggle("Show Search Bar", isOn: $settings.showNewTabSearchBar)
+            Button("Restore Default Quick Dials") {
+                settings.resetQuickDials()
+                model.showToast("Quick Dials restored")
+            }
+        }
+    }
+
     private var privacySection: some View {
-        Section("Privacy & Security") {
+        Section(L10n.t("privacy_security", lang: lang)) {
             Toggle("Ad & Tracker Blocker", isOn: $settings.adBlockEnabled)
             Toggle("HTTPS-Only Mode", isOn: $settings.httpsOnlyEnabled)
+            Toggle("Strip Tracking Parameters in Normal Mode", isOn: $settings.stripTrackingParamsNormalMode)
+            Toggle("Block Pop-ups (OAuth Logins Always Allowed)", isOn: $settings.blockPopups)
+            Toggle("JavaScript Enabled", isOn: $settings.javascriptEnabled)
+            Toggle("Auto-Clear Data on App Close", isOn: $settings.autoClearDataOnClose)
 
-            if !settings.adBlockAllowlist.isEmpty {
-                DisclosureGroup("Allowlisted Sites (\(settings.adBlockAllowlist.count))") {
-                    ForEach(settings.adBlockAllowlist, id: \.self) { host in
-                        HStack {
-                            Text(host)
-                            Spacer()
-                            Button("Remove", role: .destructive) {
-                                settings.toggleAllowlist(host: host)
-                            }
-                            .buttonStyle(.borderless)
+            DisclosureGroup("Ad-Blocker Allowlist (\(settings.adBlockAllowlist.count))") {
+                HStack {
+                    TextField("example.com", text: $newAllowlistHost)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .environment(\.layoutDirection, .leftToRight)
+                    Button("Add") {
+                        let cleaned = newAllowlistHost.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                        if !cleaned.isEmpty && !settings.isHostAllowlisted(cleaned) {
+                            settings.toggleAllowlist(host: cleaned)
                         }
+                        newAllowlistHost = ""
+                    }
+                }
+                ForEach(settings.adBlockAllowlist, id: \.self) { host in
+                    HStack {
+                        Text(host)
+                        Spacer()
+                        Button("Remove", role: .destructive) {
+                            settings.toggleAllowlist(host: host)
+                        }
+                        .buttonStyle(.borderless)
                     }
                 }
             }
 
-            Button("Clear Cache, Cookies & Site Data", role: .destructive) {
-                confirmClearData = true
+            Button("Clear Browsing Data...", role: .destructive) {
+                showClearDataSheet = true
+            }
+        }
+    }
+
+    private var browsingGesturesSection: some View {
+        Section(L10n.t("browsing_gestures", lang: lang)) {
+            Toggle("Pull-to-Refresh", isOn: $settings.pullToRefreshEnabled)
+            Toggle("Edge-Swipe Back / Forward", isOn: $settings.edgeSwipeNavigationEnabled)
+            Toggle("Confirm Before Closing All Tabs", isOn: $settings.confirmBeforeCloseAllTabs)
+            Toggle("Tap Image Actions", isOn: $settings.tapImageActionsEnabled)
+            Picker("Default Link Opening", selection: $settings.defaultLinkOpening) {
+                ForEach(LinkOpenBehavior.allCases) { opt in
+                    Text(opt.title).tag(opt)
+                }
             }
         }
     }
 
     private var siteDisplaySection: some View {
-        Section("Site & Display") {
+        Section(L10n.t("site_display", lang: lang)) {
             VStack(alignment: .leading) {
                 Text("Default Page Zoom: \(Int(settings.defaultZoom * 100))%")
                 Slider(value: $settings.defaultZoom, in: 0.75...1.75, step: 0.05)
@@ -167,25 +371,117 @@ struct SettingsView: View {
         }
     }
 
-    private var languageSection: some View {
-        Section("Language & Direction") {
-            Picker("App Language", selection: $settings.languageCode) {
-                ForEach(BrowserLanguage.all) { lang in
-                    Text("\(lang.name) (\(lang.nativeName))").tag(lang.code)
+    private var downloadsSection: some View {
+        Section(L10n.t("downloads_files", lang: lang)) {
+            Toggle("Show Download Confirmation", isOn: $settings.showDownloadConfirmation)
+            Picker("Default Export Behavior", selection: $settings.downloadExportBehavior) {
+                ForEach(DownloadExportBehavior.allCases) { opt in
+                    Text(opt.title).tag(opt)
                 }
             }
+            Button("Clear Download History", role: .destructive) {
+                model.downloadManager.clearCompleted()
+                model.showToast("Download history cleared")
+            }
+        }
+    }
+
+    private var languageSection: some View {
+        Section(L10n.t("language_translation", lang: lang)) {
+            Picker("App UI Language", selection: $settings.languageCode) {
+                Text(L10n.t("system_language", lang: lang)).tag(L10n.systemLanguageCode)
+                ForEach(BrowserLanguage.all) { item in
+                    Text("\(item.name) (\(item.nativeName))").tag(item.code)
+                }
+            }
+
+            Picker("Default Page Translate Target", selection: $settings.preferredTranslateTargetCode) {
+                Text(L10n.t("system_language", lang: lang)).tag(L10n.systemLanguageCode)
+                ForEach(BrowserLanguage.all) { item in
+                    Text("\(item.name) (\(item.nativeName))").tag(item.code)
+                }
+            }
+
             LabeledContent("Layout Direction", value: settings.isRTL ? "Right-to-Left (RTL)" : "Left-to-Right (LTR)")
         }
     }
 
     private var accessibilitySection: some View {
-        Section("Accessibility") {
+        Section(L10n.t("accessibility", lang: lang)) {
             VStack(alignment: .leading) {
                 Text("UI Text Scale: \(Int(settings.textScale * 100))%")
                 Slider(value: $settings.textScale, in: 0.85...1.35, step: 0.05)
             }
             Toggle("High Contrast Chrome", isOn: $settings.highContrast)
             Toggle("Reduce Motion", isOn: $settings.reducedMotion)
+        }
+    }
+
+    private var backupResetSection: some View {
+        Section(L10n.t("backup_reset", lang: lang)) {
+            Button {
+                exportSettingsBackup()
+            } label: {
+                Label(L10n.t("export_settings", lang: lang), systemImage: "square.and.arrow.up")
+            }
+
+            Button {
+                showImportPicker = true
+            } label: {
+                Label(L10n.t("import_settings", lang: lang), systemImage: "square.and.arrow.down")
+            }
+
+            Button(L10n.t("reset_defaults", lang: lang), role: .destructive) {
+                confirmResetDefaults = true
+            }
+        }
+    }
+
+    private var clearDataSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Select Data to Clear") {
+                    Toggle("Cache", isOn: $clearCache)
+                    Toggle("Cookies", isOn: $clearCookies)
+                    Toggle("Browsing History", isOn: $clearHistory)
+                    Toggle("Site Storage (LocalStorage / IndexedDB)", isOn: $clearSiteData)
+                }
+                Section {
+                    Button("Clear Selected Data", role: .destructive) {
+                        showClearDataSheet = false
+                        Task {
+                            await model.clearSpecificWebsiteData(
+                                cache: clearCache,
+                                cookies: clearCookies,
+                                history: clearHistory,
+                                siteData: clearSiteData
+                            )
+                        }
+                    }
+                    .disabled(!clearCache && !clearCookies && !clearHistory && !clearSiteData)
+                }
+            }
+            .navigationTitle("Clear Browsing Data")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cancel") { showClearDataSheet = false }
+                }
+            }
+        }
+    }
+
+    private func exportSettingsBackup() {
+        guard let data = settings.exportSettingsJSON() else { return }
+        let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent("ParrotWeb-Settings.json")
+        do {
+            try data.write(to: fileURL, options: [.atomic])
+            dismiss()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                model.shareItems = [fileURL]
+            }
+        } catch {
+            model.showToast("Export failed")
         }
     }
 }

@@ -9,6 +9,7 @@ struct IPhoneBrowserShell: View {
     private var collapseProgress: CGFloat {
         guard let tab = model.activeTab, tab.url != nil, !isOmniboxFocused else { return 0 }
         if model.isFullscreenChromeHidden { return 1 }
+        guard settings.autoCollapseToolbarOnScroll else { return 0 }
         return tab.chromeCollapseProgress
     }
 
@@ -116,7 +117,7 @@ struct IPhoneBrowserShell: View {
                 }
                 .buttonStyle(.plain)
 
-                TextField("Search or enter website", text: $model.omniboxText)
+                TextField(L10n.t("search_or_url", lang: settings.effectiveLanguageCode), text: $model.omniboxText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -167,7 +168,7 @@ struct IPhoneBrowserShell: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .liquidGlassCapsule(tint: isOmniboxFocused ? modeTint : .clear, tintOpacity: isOmniboxFocused ? 0.1 : 0.03)
+            .liquidGlassCapsule(tint: isOmniboxFocused ? modeTint : .clear, tintOpacity: isOmniboxFocused ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4)
             .contextMenu {
                 Button {
                     _ = model.pasteAndGo()

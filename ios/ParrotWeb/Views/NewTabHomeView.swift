@@ -7,136 +7,175 @@ struct NewTabHomeView: View {
 
     @State private var searchText: String = ""
     @State private var showingAddShortcut: Bool = false
+    @State private var editingShortcut: QuickDialItem?
     @State private var newShortcutTitle: String = ""
     @State private var newShortcutURL: String = ""
 
     var body: some View {
         let modeTint = ThemePalette.modeTint(for: tab.mode, accent: settings.accentColor)
+        let lang = settings.effectiveLanguageCode
 
         ZStack {
             wallpaperBackground
 
             ScrollView {
                 VStack(spacing: 24) {
-                    VStack(spacing: 10) {
-                        if tab.mode == .normal {
-                            Image("ParrotLogo")
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 64, height: 64)
-                                .clipShape(RoundedRectangle(cornerRadius: 16))
-                                .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
-                        } else {
-                            Image(systemName: tab.mode.sfSymbol)
-                                .font(.system(size: 44, weight: .light))
-                                .foregroundStyle(modeTint)
-                        }
-
-                        Text(tab.mode == .normal ? "ParrotWeb" : tab.mode.title)
-                            .font(.title.weight(.bold))
-                            .foregroundStyle(.white)
-
-                        if tab.mode != .normal {
-                            Text(tab.mode.subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.78))
-                                .multilineTextAlignment(.center)
-                                .padding(.horizontal, 24)
-                        }
-                    }
-                    .padding(.top, 38)
-
-                    // Search / URL bar with Paste & Go and QR Scanner
-                    HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundStyle(.white.opacity(0.75))
-
-                        TextField("Search or enter URL", text: $searchText)
-                            .foregroundStyle(.white)
-                            .tint(modeTint)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                            .submitLabel(.go)
-                            .environment(\.layoutDirection, .leftToRight)
-                            .onSubmit { openQuery(searchText) }
-
-                        Button {
-                            _ = model.pasteAndGo()
-                        } label: {
-                            Image(systemName: "doc.on.clipboard")
-                                .foregroundStyle(.white.opacity(0.85))
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            model.activeSheet = .qrScanner
-                        } label: {
-                            Image(systemName: "qrcode.viewfinder")
-                                .foregroundStyle(.white.opacity(0.85))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 13)
-                    .liquidGlassCapsule(tint: modeTint, tintOpacity: 0.08)
-                    .frame(maxWidth: 540)
-                    .padding(.horizontal, 20)
-
-                    // Quick Dial grid with real favicons
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Quick Dial")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.9))
-                            Spacer()
-                            Button {
-                                showingAddShortcut = true
-                            } label: {
-                                Label("Add", systemImage: "plus")
-                                    .font(.caption.weight(.semibold))
+                    if settings.showNewTabLogo || tab.mode != .normal {
+                        VStack(spacing: 10) {
+                            if tab.mode == .normal {
+                                let logoAsset = settings.syncAppIconToHomeLogo
+                                    ? AppIconOption.option(forID: settings.selectedAppIconID).previewAssetName
+                                    : "ParrotLogo"
+                                Image(logoAsset)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 68, height: 68)
+                                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+                            } else {
+                                Image(systemName: tab.mode.sfSymbol)
+                                    .font(.system(size: 44, weight: .light))
                                     .foregroundStyle(modeTint)
+                            }
+
+                            Text(tab.mode == .normal ? "ParrotWeb" : tab.mode.title)
+                                .font(.title.weight(.bold))
+                                .foregroundStyle(.white)
+
+                            if tab.mode != .normal {
+                                Text(tab.mode.subtitle)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.white.opacity(0.78))
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 24)
+                            }
+                        }
+                        .padding(.top, 38)
+                    } else {
+                        Spacer().frame(height: 24)
+                    }
+
+                    if settings.showNewTabSearchBar {
+                        // Search / URL bar with Paste & Go and QR Scanner
+                        HStack(spacing: 10) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundStyle(.white.opacity(0.75))
+
+                            TextField(L10n.t("search_or_url", lang: lang), text: $searchText)
+                                .foregroundStyle(.white)
+                                .tint(modeTint)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                                .submitLabel(.go)
+                                .environment(\.layoutDirection, .leftToRight)
+                                .onSubmit { openQuery(searchText) }
+
+                            Button {
+                                _ = model.pasteAndGo()
+                            } label: {
+                                Image(systemName: "doc.on.clipboard")
+                                    .foregroundStyle(.white.opacity(0.85))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                model.activeSheet = .qrScanner
+                            } label: {
+                                Image(systemName: "qrcode.viewfinder")
+                                    .foregroundStyle(.white.opacity(0.85))
                             }
                             .buttonStyle(.plain)
                         }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 13)
+                        .liquidGlassCapsule(tint: modeTint, tintOpacity: settings.glassIntensity)
+                        .frame(maxWidth: 540)
+                        .padding(.horizontal, 20)
+                    }
 
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 12)], spacing: 12) {
-                            ForEach(settings.quickDials) { item in
+                    if settings.showQuickDial {
+                        // Quick Dial grid with real favicons + add/edit/reorder/delete
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Text(L10n.t("quick_dial", lang: lang))
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.9))
+                                Spacer()
                                 Button {
-                                    openQuery(item.urlString)
+                                    editingShortcut = nil
+                                    newShortcutTitle = ""
+                                    newShortcutURL = ""
+                                    showingAddShortcut = true
                                 } label: {
-                                    VStack(spacing: 8) {
-                                        ZStack {
-                                            RoundedRectangle(cornerRadius: 12)
-                                                .fill(Color.white.opacity(0.14))
-                                                .frame(width: 44, height: 44)
-                                            FaviconView(
-                                                url: URL(string: item.urlString),
-                                                fallbackSymbol: item.sfSymbol,
-                                                size: 24,
-                                                allowThirdPartyFallback: tab.mode != .parrotMax
-                                            )
-                                        }
-                                        Text(item.title)
-                                            .font(.caption.weight(.medium))
-                                            .foregroundStyle(.white)
-                                            .lineLimit(1)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 11)
-                                    .liquidGlass(cornerRadius: 16, tint: modeTint, tintOpacity: 0.05)
+                                    Label(L10n.t("add", lang: lang), systemImage: "plus")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(modeTint)
                                 }
                                 .buttonStyle(.plain)
-                                .contextMenu {
-                                    Button("Remove Shortcut", role: .destructive) {
-                                        settings.quickDials.removeAll { $0.id == item.id }
+                            }
+
+                            let gridSize = settings.quickDialGridSize
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: gridSize.minItemWidth), spacing: 12)], spacing: 12) {
+                                ForEach(Array(settings.quickDials.enumerated()), id: \.element.id) { index, item in
+                                    Button {
+                                        openQuery(item.urlString)
+                                    } label: {
+                                        VStack(spacing: 8) {
+                                            ZStack {
+                                                RoundedRectangle(cornerRadius: 12)
+                                                    .fill(Color.white.opacity(0.14))
+                                                    .frame(width: gridSize.iconBoxSize, height: gridSize.iconBoxSize)
+                                                FaviconView(
+                                                    url: URL(string: item.urlString),
+                                                    fallbackSymbol: item.sfSymbol,
+                                                    size: gridSize.iconBoxSize * 0.55,
+                                                    allowThirdPartyFallback: tab.mode != .parrotMax
+                                                )
+                                            }
+                                            Text(item.title)
+                                                .font(.caption.weight(.medium))
+                                                .foregroundStyle(.white)
+                                                .lineLimit(1)
+                                        }
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 11)
+                                        .liquidGlass(cornerRadius: 16, tint: modeTint, tintOpacity: settings.glassIntensity * 0.65)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .contextMenu {
+                                        Button {
+                                            editingShortcut = item
+                                            newShortcutTitle = item.title
+                                            newShortcutURL = item.urlString
+                                            showingAddShortcut = true
+                                        } label: {
+                                            Label("Edit Shortcut", systemImage: "pencil")
+                                        }
+                                        if index > 0 {
+                                            Button {
+                                                settings.quickDials.swapAt(index, index - 1)
+                                            } label: {
+                                                Label("Move Earlier", systemImage: "arrow.left")
+                                            }
+                                        }
+                                        if index < settings.quickDials.count - 1 {
+                                            Button {
+                                                settings.quickDials.swapAt(index, index + 1)
+                                            } label: {
+                                                Label("Move Later", systemImage: "arrow.right")
+                                            }
+                                        }
+                                        Button("Remove Shortcut", role: .destructive) {
+                                            settings.quickDials.removeAll { $0.id == item.id }
+                                        }
                                     }
                                 }
                             }
                         }
+                        .frame(maxWidth: 620)
+                        .padding(.horizontal, 20)
                     }
-                    .frame(maxWidth: 620)
-                    .padding(.horizontal, 20)
 
                     if tab.mode == .parrotMax {
                         HStack(spacing: 12) {
@@ -161,21 +200,29 @@ struct NewTabHomeView: View {
                 .padding(.bottom, 40)
             }
         }
-        .alert("Add Quick Dial", isPresented: $showingAddShortcut) {
+        .alert(editingShortcut == nil ? "Add Quick Dial" : "Edit Quick Dial", isPresented: $showingAddShortcut) {
             TextField("Title", text: $newShortcutTitle)
             TextField("https://example.com", text: $newShortcutURL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Button("Cancel", role: .cancel) {
+                editingShortcut = nil
                 newShortcutTitle = ""
                 newShortcutURL = ""
             }
-            Button("Add") {
+            Button(editingShortcut == nil ? "Add" : "Save") {
                 let title = newShortcutTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                 let url = newShortcutURL.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !title.isEmpty && !url.isEmpty {
-                    settings.quickDials.append(QuickDialItem(title: title, urlString: url, sfSymbol: "globe"))
+                    if let existing = editingShortcut,
+                       let idx = settings.quickDials.firstIndex(where: { $0.id == existing.id }) {
+                        settings.quickDials[idx].title = title
+                        settings.quickDials[idx].urlString = url
+                    } else {
+                        settings.quickDials.append(QuickDialItem(title: title, urlString: url, sfSymbol: "globe"))
+                    }
                 }
+                editingShortcut = nil
                 newShortcutTitle = ""
                 newShortcutURL = ""
             }

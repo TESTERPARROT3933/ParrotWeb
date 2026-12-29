@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct ParrotWebApp: App {
     @StateObject private var model = BrowserModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -10,6 +11,16 @@ struct ParrotWebApp: App {
                 .preferredColorScheme(model.settings.themeMode.colorScheme)
                 .environment(\.layoutDirection, model.settings.layoutDirection)
                 .tint(model.settings.accentColor)
+                .onOpenURL { incomingURL in
+                    model.handleIncomingExternalURL(incomingURL)
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .background && model.settings.autoClearDataOnClose {
+                        Task {
+                            await model.clearWebsiteData(includeHistory: true)
+                        }
+                    }
+                }
         }
         .commands {
             CommandGroup(replacing: .newItem) {

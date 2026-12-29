@@ -156,38 +156,51 @@ final class BrowserModel: ObservableObject {
     // MARK: - Session Restore & Save
 
     private func restoreSession() {
-        if let saved = persistence.loadSession() {
-            if !saved.workspaces.isEmpty {
-                self.workspaces = saved.workspaces
-                self.activeWorkspaceID = saved.activeWorkspaceID ?? saved.workspaces[0].id
-            }
-            self.tabGroups = saved.tabGroups
-            self.recentlyClosed = saved.recentlyClosed
+        switch settings.startupBehavior {
+        case .restoreSession:
+            if let saved = persistence.loadSession() {
+                if !saved.workspaces.isEmpty {
+                    self.workspaces = saved.workspaces
+                    self.activeWorkspaceID = saved.activeWorkspaceID ?? saved.workspaces[0].id
+                }
+                self.tabGroups = saved.tabGroups
+                self.recentlyClosed = saved.recentlyClosed
 
-            for item in saved.tabs {
-                let url = item.urlString.flatMap { URL(string: $0) }
-                let tab = makeTab(
-                    id: item.id,
-                    mode: .normal,
-                    workspaceID: item.workspaceID,
-                    url: url,
-                    title: item.title,
-                    isPinned: item.isPinned,
-                    groupID: item.groupID,
-                    zoomLevel: item.zoomLevel,
-                    contentMode: item.contentMode
-                )
-                tabs.append(tab)
+                for item in saved.tabs {
+                    let url = item.urlString.flatMap { URL(string: $0) }
+                    let tab = makeTab(
+                        id: item.id,
+                        mode: .normal,
+                        workspaceID: item.workspaceID,
+                        url: url,
+                        title: item.title,
+                        isPinned: item.isPinned,
+                        groupID: item.groupID,
+                        zoomLevel: item.zoomLevel,
+                        contentMode: item.contentMode
+                    )
+                    tabs.append(tab)
+                }
+                if let restoredActive = saved.activeTabID, tabs.contains(where: { $0.id == restoredActive }) {
+                    activeTabID = restoredActive
+                } else {
+                    activeTabID = tabs.first?.id
+                }
             }
-            if let restoredActive = saved.activeTabID, tabs.contains(where: { $0.id == restoredActive }) {
-                activeTabID = restoredActive
-            } else {
-                activeTabID = tabs.first?.id
+            if tabs.isEmpty {
+                _ = createTab(mode: settings.defaultBrowsingMode, url: nil, select: true)
             }
-        }
-
-        if tabs.isEmpty {
-            _ = createTab(mode: .normal, url: nil, select: true)
+        case .openNewTab:
+            _ = createTab(mode: settings.defaultBrowsingMode, url: nil, select: true)
+        case .openHomepage:
+            let homeURL = URLResolver.resolve(
+                input: settings.customHomepageURL,
+                mode: settings.defaultBrowsingMode,
+                searchEngine: settings.searchEngine,
+                customSearchTemplate: settings.customSearchTemplate,
+                httpsOnly: settings.httpsOnlyEnabled
+            )
+            _ = createTab(mode: settings.defaultBrowsingMode, url: homeURL, select: true)
         }
         syncOmniboxFromActiveTab()
     }
@@ -285,7 +298,13 @@ final class BrowserModel: ObservableObject {
         let resolvedMode = mode ?? activeMode
         let sanitized = url.map { URLResolver.sanitizeURL($0, mode: resolvedMode, httpsOnly: settings.httpsOnlyEnabled) }
         let tab = makeTab(mode: resolvedMode, workspaceID: activeWorkspaceID, url: sanitized, groupID: groupID)
-        tabs.append(tab)
+        if settings.newTabPosition == .nextToCurrent,
+           let activeID = activeTabID,
+           let currentIndex = tabs.firstIndex(where: { $0.id == activeID }) {
+            tabs.insert(tab, at: min(currentIndex + 1, tabs.count))
+        } else {
+            tabs.append(tab)
+        }
         if select {
             activeTabID = tab.id
             syncOmniboxFromActiveTab()
@@ -639,17 +658,121 @@ final class BrowserModel: ObservableObject {
         persistence.saveNotes(notes)
     }
 
+    // MARK: - Default Browser External URL Handling & PC Settings Sync
+
+    func handleIncomingExternalURL(_ url: URL) {
+        let scheme = (url.scheme ?? "").lowercased()
+        if scheme == "parrotweb-pair" {
+            _ = handlePairingQR(url.absoluteString)
+            return
+        }
+        if scheme == "parrotweb" {
+            if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+               let rawTarget = comps.queryItems?.first(where: { $0.name == "url" })?.value,
+               let target = URL(string: rawTarget),
+               let targetScheme = target.scheme?.lowercased(),
+               targetScheme == "http" || targetScheme == "https" {
+                _ = createTab(mode: activeMode, url: target, select: true)
+            }
+            return
+        }
+        if scheme == "http" || scheme == "https" {
+            _ = createTab(mode: activeMode, url: url, select: true)
+        }
+    }
+
+    func applyPCSettingsSnapshot(
+        _ snapshot: PCSettingsSnapshot,
+        importSettings: Bool,
+        importBookmarks: Bool,
+        importQuickDials: Bool,
+        importAllowlist: Bool
+    ) {
+        if importSettings {
+            if let eng = snapshot.searchEngine, let parsed = SearchEngine(rawValue: eng.lowercased()) {
+                settings.searchEngine = parsed
+            }
+            if let custom = snapshot.customSearchTemplate, !custom.isEmpty {
+                settings.customSearchTemplate = custom
+            }
+            if let tm = snapshot.themeMode, let parsed = ThemeMode(rawValue: tm.lowercased()) {
+                settings.themeMode = parsed
+            }
+            if let ap = snapshot.accentPreset, let parsed = AccentPreset(rawValue: ap.lowercased()) {
+                settings.accentPreset = parsed
+            }
+            if let hex = snapshot.customAccentHex {
+                settings.customAccentHex = hex
+            }
+            if let adBlock = snapshot.adBlockEnabled {
+                settings.adBlockEnabled = adBlock
+            }
+            if let httpsOnly = snapshot.httpsOnlyEnabled {
+                settings.httpsOnlyEnabled = httpsOnly
+            }
+            if let zoom = snapshot.defaultZoom, zoom >= 0.5 && zoom <= 2.5 {
+                settings.defaultZoom = zoom
+            }
+            if let lang = snapshot.languageCode, !lang.isEmpty {
+                settings.languageCode = lang
+            }
+        }
+
+        if importAllowlist, let list = snapshot.adBlockAllowlist {
+            let merged = Array(Set(settings.adBlockAllowlist + list.map { $0.lowercased() })).sorted()
+            settings.adBlockAllowlist = merged
+        }
+
+        if importBookmarks, let incoming = snapshot.bookmarks, !incoming.isEmpty {
+            let existingURLs = Set(bookmarks.map(\.urlString))
+            for bm in incoming where !existingURLs.contains(bm.urlString) {
+                bookmarks.append(BookmarkItem(title: bm.title, urlString: bm.urlString, folder: bm.folder))
+            }
+            persistence.saveBookmarks(bookmarks)
+        }
+
+        if importQuickDials, let incoming = snapshot.quickDials, !incoming.isEmpty {
+            let existingURLs = Set(settings.quickDials.map(\.urlString))
+            for dial in incoming where !existingURLs.contains(dial.urlString) {
+                settings.quickDials.append(QuickDialItem(title: dial.title, urlString: dial.urlString, sfSymbol: dial.sfSymbol ?? "globe"))
+            }
+        }
+        showToast("Synced from ParrotWeb PC")
+    }
+
     // MARK: - Website Data Clearing
 
     func clearWebsiteData(includeHistory: Bool) async {
-        let types = WKWebsiteDataStore.allWebsiteDataTypes()
-        await WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast)
-        incognitoDataStore = .nonPersistent()
-        parrotMaxDataStore = .nonPersistent()
-        if includeHistory {
+        await clearSpecificWebsiteData(cache: true, cookies: true, history: includeHistory, siteData: true)
+    }
+
+    func clearSpecificWebsiteData(cache: Bool, cookies: Bool, history: Bool, siteData: Bool) async {
+        var types: Set<String> = []
+        if cache {
+            types.insert(WKWebsiteDataTypeDiskCache)
+            types.insert(WKWebsiteDataTypeMemoryCache)
+            types.insert(WKWebsiteDataTypeOfflineWebApplicationCache)
+        }
+        if cookies {
+            types.insert(WKWebsiteDataTypeCookies)
+        }
+        if siteData {
+            types.insert(WKWebsiteDataTypeLocalStorage)
+            types.insert(WKWebsiteDataTypeSessionStorage)
+            types.insert(WKWebsiteDataTypeIndexedDBDatabases)
+            types.insert(WKWebsiteDataTypeWebSQLDatabases)
+        }
+        if !types.isEmpty {
+            await WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast)
+        }
+        if cookies || siteData {
+            incognitoDataStore = .nonPersistent()
+            parrotMaxDataStore = .nonPersistent()
+        }
+        if history {
             clearHistory(range: .allTime)
         }
-        showToast("Browsing data cleared")
+        showToast("Selected browsing data cleared")
     }
 
     func showToast(_ message: String) {

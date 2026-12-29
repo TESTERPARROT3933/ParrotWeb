@@ -35,6 +35,10 @@
 		A20000270000000000000001 /* FaviconService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000270000000000000001 /* FaviconService.swift */; };
 		A20000280000000000000001 /* SendTabService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000280000000000000001 /* SendTabService.swift */; };
 		A20000290000000000000001 /* SendTabSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000290000000000000001 /* SendTabSheet.swift */; };
+		A20000310000000000000001 /* AppIconCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000310000000000000001 /* AppIconCatalog.swift */; };
+		A20000320000000000000001 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000320000000000000001 /* L10n.swift */; };
+		A20000330000000000000001 /* AppIconPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000330000000000000001 /* AppIconPickerView.swift */; };
+		A20000340000000000000001 /* SyncFromPCSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000340000000000000001 /* SyncFromPCSheet.swift */; };
 		A20000260000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A30000260000000000000001 /* Assets.xcassets */; };
 		B20000010000000000000001 /* ParrotWebTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000010000000000000001 /* ParrotWebTests.swift */; };
 /* End PBXBuildFile section */
@@ -81,6 +85,11 @@
 		A30000290000000000000001 /* SendTabSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendTabSheet.swift; sourceTree = "<group>"; };
 		A30000260000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A30000300000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A30000310000000000000001 /* AppIconCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconCatalog.swift; sourceTree = "<group>"; };
+		A30000320000000000000001 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
+		A30000330000000000000001 /* AppIconPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconPickerView.swift; sourceTree = "<group>"; };
+		A30000340000000000000001 /* SyncFromPCSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncFromPCSheet.swift; sourceTree = "<group>"; };
+		A30000350000000000000001 /* ParrotWeb.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ParrotWeb.entitlements; sourceTree = "<group>"; };
 		B30000000000000000000001 /* ParrotWebTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ParrotWebTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B30000010000000000000001 /* ParrotWebTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParrotWebTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -141,6 +150,8 @@
 				A30000030000000000000001 /* URLResolver.swift */,
 				A30000040000000000000001 /* BrowserSettings.swift */,
 				A30000050000000000000001 /* ThemePalette.swift */,
+				A30000310000000000000001 /* AppIconCatalog.swift */,
+				A30000320000000000000001 /* L10n.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -192,6 +203,8 @@
 				A30000240000000000000001 /* PageToolsSheets.swift */,
 				A30000250000000000000001 /* SettingsView.swift */,
 				A30000290000000000000001 /* SendTabSheet.swift */,
+				A30000330000000000000001 /* AppIconPickerView.swift */,
+				A30000340000000000000001 /* SyncFromPCSheet.swift */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -201,6 +214,7 @@
 			children = (
 				A30000260000000000000001 /* Assets.xcassets */,
 				A30000300000000000000001 /* Info.plist */,
+				A30000350000000000000001 /* ParrotWeb.entitlements */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -351,6 +365,10 @@
 				A20000270000000000000001 /* FaviconService.swift in Sources */,
 				A20000280000000000000001 /* SendTabService.swift in Sources */,
 				A20000290000000000000001 /* SendTabSheet.swift in Sources */,
+				A20000310000000000000001 /* AppIconCatalog.swift in Sources */,
+				A20000320000000000000001 /* L10n.swift in Sources */,
+				A20000330000000000000001 /* AppIconPickerView.swift in Sources */,
+				A20000340000000000000001 /* SyncFromPCSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -417,6 +435,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -453,6 +472,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;

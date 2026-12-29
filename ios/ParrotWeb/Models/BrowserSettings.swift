@@ -88,11 +88,102 @@ final class BrowserSettings: ObservableObject {
     @Published var wallpaperBlurRadius: Double {
         didSet { defaults.set(wallpaperBlurRadius, forKey: Keys.wallpaperBlurRadius) }
     }
+    @Published var selectedAppIconID: String {
+        didSet { defaults.set(selectedAppIconID, forKey: Keys.selectedAppIconID) }
+    }
+    @Published var syncAppIconToHomeLogo: Bool {
+        didSet { defaults.set(syncAppIconToHomeLogo, forKey: Keys.syncAppIconToHomeLogo) }
+    }
+    @Published var customAccentHex: String {
+        didSet { defaults.set(customAccentHex, forKey: Keys.customAccentHex) }
+    }
+    @Published var toolbarDensity: ToolbarDensity {
+        didSet { defaults.set(toolbarDensity.rawValue, forKey: Keys.toolbarDensity) }
+    }
+    @Published var glassIntensity: Double {
+        didSet { defaults.set(glassIntensity, forKey: Keys.glassIntensity) }
+    }
+    @Published var autoCollapseToolbarOnScroll: Bool {
+        didSet { defaults.set(autoCollapseToolbarOnScroll, forKey: Keys.autoCollapseToolbarOnScroll) }
+    }
+    @Published var pinnedToolbarActions: [ToolbarQuickAction] {
+        didSet { saveCodable(pinnedToolbarActions, forKey: Keys.pinnedToolbarActions) }
+    }
+    @Published var showQuickDial: Bool {
+        didSet { defaults.set(showQuickDial, forKey: Keys.showQuickDial) }
+    }
+    @Published var quickDialGridSize: QuickDialGridSize {
+        didSet { defaults.set(quickDialGridSize.rawValue, forKey: Keys.quickDialGridSize) }
+    }
+    @Published var showNewTabLogo: Bool {
+        didSet { defaults.set(showNewTabLogo, forKey: Keys.showNewTabLogo) }
+    }
+    @Published var showNewTabSearchBar: Bool {
+        didSet { defaults.set(showNewTabSearchBar, forKey: Keys.showNewTabSearchBar) }
+    }
+    @Published var startupBehavior: StartupBehavior {
+        didSet { defaults.set(startupBehavior.rawValue, forKey: Keys.startupBehavior) }
+    }
+    @Published var customHomepageURL: String {
+        didSet { defaults.set(customHomepageURL, forKey: Keys.customHomepageURL) }
+    }
+    @Published var defaultBrowsingMode: BrowsingMode {
+        didSet { defaults.set(defaultBrowsingMode.rawValue, forKey: Keys.defaultBrowsingMode) }
+    }
+    @Published var newTabPosition: NewTabPosition {
+        didSet { defaults.set(newTabPosition.rawValue, forKey: Keys.newTabPosition) }
+    }
+    @Published var autoClearDataOnClose: Bool {
+        didSet { defaults.set(autoClearDataOnClose, forKey: Keys.autoClearDataOnClose) }
+    }
+    @Published var blockPopups: Bool {
+        didSet { defaults.set(blockPopups, forKey: Keys.blockPopups) }
+    }
+    @Published var stripTrackingParamsNormalMode: Bool {
+        didSet { defaults.set(stripTrackingParamsNormalMode, forKey: Keys.stripTrackingParamsNormalMode) }
+    }
+    @Published var javascriptEnabled: Bool {
+        didSet { defaults.set(javascriptEnabled, forKey: Keys.javascriptEnabled) }
+    }
+    @Published var siteJavaScriptOverrides: [String: Bool] {
+        didSet { saveCodable(siteJavaScriptOverrides, forKey: Keys.siteJavaScriptOverrides) }
+    }
+    @Published var pullToRefreshEnabled: Bool {
+        didSet { defaults.set(pullToRefreshEnabled, forKey: Keys.pullToRefreshEnabled) }
+    }
+    @Published var edgeSwipeNavigationEnabled: Bool {
+        didSet { defaults.set(edgeSwipeNavigationEnabled, forKey: Keys.edgeSwipeNavigationEnabled) }
+    }
+    @Published var confirmBeforeCloseAllTabs: Bool {
+        didSet { defaults.set(confirmBeforeCloseAllTabs, forKey: Keys.confirmBeforeCloseAllTabs) }
+    }
+    @Published var tapImageActionsEnabled: Bool {
+        didSet { defaults.set(tapImageActionsEnabled, forKey: Keys.tapImageActionsEnabled) }
+    }
+    @Published var defaultLinkOpening: LinkOpenBehavior {
+        didSet { defaults.set(defaultLinkOpening.rawValue, forKey: Keys.defaultLinkOpening) }
+    }
+    @Published var showDownloadConfirmation: Bool {
+        didSet { defaults.set(showDownloadConfirmation, forKey: Keys.showDownloadConfirmation) }
+    }
+    @Published var downloadExportBehavior: DownloadExportBehavior {
+        didSet { defaults.set(downloadExportBehavior.rawValue, forKey: Keys.downloadExportBehavior) }
+    }
+    @Published var siteTranslationRules: [String: SiteTranslationRule] {
+        didSet { saveCodable(siteTranslationRules, forKey: Keys.siteTranslationRules) }
+    }
+    @Published var preferredTranslateTargetCode: String {
+        didSet { defaults.set(preferredTranslateTargetCode, forKey: Keys.preferredTranslateTargetCode) }
+    }
     @Published private(set) var cachedCustomWallpaper: UIImage?
     @Published private(set) var customWallpaperVersion: Int = 0
 
+    var effectiveLanguageCode: String {
+        L10n.resolveEffectiveLanguageCode(languageCode)
+    }
+
     var isRTL: Bool {
-        BrowserLanguage.isRTLCode(languageCode)
+        BrowserLanguage.isRTLCode(effectiveLanguageCode)
     }
 
     var layoutDirection: LayoutDirection {
@@ -100,7 +191,11 @@ final class BrowserSettings: ObservableObject {
     }
 
     var accentColor: Color {
-        accentPreset.color
+        let cleaned = customAccentHex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.count >= 6 {
+            return Color(hex: cleaned)
+        }
+        return accentPreset.color
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -127,8 +222,7 @@ final class BrowserSettings: ObservableObject {
         self.readerTheme = ReaderTheme(rawValue: defaults.string(forKey: Keys.readerTheme) ?? "") ?? .dark
         let storedReaderSize = defaults.double(forKey: Keys.readerFontSize)
         self.readerFontSize = storedReaderSize > 0 ? storedReaderSize : 18
-        let preferredLang = Locale.preferredLanguages.first?.split(separator: "-").first.map(String.init) ?? "en"
-        self.languageCode = defaults.string(forKey: Keys.languageCode) ?? preferredLang
+        self.languageCode = defaults.string(forKey: Keys.languageCode) ?? L10n.systemLanguageCode
         let storedTextScale = defaults.double(forKey: Keys.textScale)
         self.textScale = storedTextScale > 0 ? storedTextScale : 1.0
         self.highContrast = defaults.bool(forKey: Keys.highContrast)
@@ -138,6 +232,37 @@ final class BrowserSettings: ObservableObject {
         let storedDim = defaults.object(forKey: Keys.wallpaperDimAmount) as? Double
         self.wallpaperDimAmount = storedDim ?? 0.35
         self.wallpaperBlurRadius = defaults.double(forKey: Keys.wallpaperBlurRadius)
+
+        self.selectedAppIconID = defaults.string(forKey: Keys.selectedAppIconID) ?? "default"
+        self.syncAppIconToHomeLogo = defaults.object(forKey: Keys.syncAppIconToHomeLogo) as? Bool ?? true
+        self.customAccentHex = defaults.string(forKey: Keys.customAccentHex) ?? ""
+        self.toolbarDensity = ToolbarDensity(rawValue: defaults.string(forKey: Keys.toolbarDensity) ?? "") ?? .standard
+        let storedGlass = defaults.object(forKey: Keys.glassIntensity) as? Double
+        self.glassIntensity = storedGlass ?? 0.08
+        self.autoCollapseToolbarOnScroll = defaults.object(forKey: Keys.autoCollapseToolbarOnScroll) as? Bool ?? true
+        self.pinnedToolbarActions = Self.loadCodable(from: defaults, key: Keys.pinnedToolbarActions) ?? [.translate, .sendTab]
+        self.showQuickDial = defaults.object(forKey: Keys.showQuickDial) as? Bool ?? true
+        self.quickDialGridSize = QuickDialGridSize(rawValue: defaults.string(forKey: Keys.quickDialGridSize) ?? "") ?? .medium
+        self.showNewTabLogo = defaults.object(forKey: Keys.showNewTabLogo) as? Bool ?? true
+        self.showNewTabSearchBar = defaults.object(forKey: Keys.showNewTabSearchBar) as? Bool ?? true
+        self.startupBehavior = StartupBehavior(rawValue: defaults.string(forKey: Keys.startupBehavior) ?? "") ?? .restoreSession
+        self.customHomepageURL = defaults.string(forKey: Keys.customHomepageURL) ?? "https://duckduckgo.com"
+        self.defaultBrowsingMode = BrowsingMode(rawValue: defaults.string(forKey: Keys.defaultBrowsingMode) ?? "") ?? .normal
+        self.newTabPosition = NewTabPosition(rawValue: defaults.string(forKey: Keys.newTabPosition) ?? "") ?? .end
+        self.autoClearDataOnClose = defaults.bool(forKey: Keys.autoClearDataOnClose)
+        self.blockPopups = defaults.bool(forKey: Keys.blockPopups)
+        self.stripTrackingParamsNormalMode = defaults.bool(forKey: Keys.stripTrackingParamsNormalMode)
+        self.javascriptEnabled = defaults.object(forKey: Keys.javascriptEnabled) as? Bool ?? true
+        self.siteJavaScriptOverrides = Self.loadCodable(from: defaults, key: Keys.siteJavaScriptOverrides) ?? [:]
+        self.pullToRefreshEnabled = defaults.object(forKey: Keys.pullToRefreshEnabled) as? Bool ?? true
+        self.edgeSwipeNavigationEnabled = defaults.object(forKey: Keys.edgeSwipeNavigationEnabled) as? Bool ?? true
+        self.confirmBeforeCloseAllTabs = defaults.object(forKey: Keys.confirmBeforeCloseAllTabs) as? Bool ?? true
+        self.tapImageActionsEnabled = defaults.object(forKey: Keys.tapImageActionsEnabled) as? Bool ?? true
+        self.defaultLinkOpening = LinkOpenBehavior(rawValue: defaults.string(forKey: Keys.defaultLinkOpening) ?? "") ?? .currentTab
+        self.showDownloadConfirmation = defaults.bool(forKey: Keys.showDownloadConfirmation)
+        self.downloadExportBehavior = DownloadExportBehavior(rawValue: defaults.string(forKey: Keys.downloadExportBehavior) ?? "") ?? .saveToDownloads
+        self.siteTranslationRules = Self.loadCodable(from: defaults, key: Keys.siteTranslationRules) ?? [:]
+        self.preferredTranslateTargetCode = defaults.string(forKey: Keys.preferredTranslateTargetCode) ?? L10n.systemLanguageCode
         reloadCachedWallpaperAsync()
     }
 
@@ -287,6 +412,208 @@ final class BrowserSettings: ObservableObject {
         quickDials = QuickDialItem.defaults
     }
 
+    func javascriptAllowed(forHost host: String?) -> Bool {
+        if let host = host?.lowercased(), !host.isEmpty, let override = siteJavaScriptOverrides[host] {
+            return override
+        }
+        return javascriptEnabled
+    }
+
+    func setJavaScript(_ enabled: Bool, forHost host: String?) {
+        guard let host = host?.lowercased(), !host.isEmpty else {
+            javascriptEnabled = enabled
+            return
+        }
+        siteJavaScriptOverrides[host] = enabled
+    }
+
+    func translationRule(forHost host: String?) -> SiteTranslationRule {
+        guard let host = host?.lowercased(), !host.isEmpty else { return .ask }
+        return siteTranslationRules[host] ?? .ask
+    }
+
+    func setTranslationRule(_ rule: SiteTranslationRule, forHost host: String?) {
+        guard let host = host?.lowercased(), !host.isEmpty else { return }
+        if rule == .ask {
+            siteTranslationRules.removeValue(forKey: host)
+        } else {
+            siteTranslationRules[host] = rule
+        }
+    }
+
+    func togglePinnedAction(_ action: ToolbarQuickAction) {
+        if let idx = pinnedToolbarActions.firstIndex(of: action) {
+            pinnedToolbarActions.remove(at: idx)
+        } else {
+            pinnedToolbarActions.append(action)
+        }
+    }
+
+    func exportSettingsJSON() -> Data? {
+        let payload = SettingsBackupPayload(
+            themeMode: themeMode,
+            accentPreset: accentPreset,
+            customAccentHex: customAccentHex,
+            wallpaperPreset: wallpaperPreset,
+            tabBarStyle: tabBarStyle,
+            compactBarPosition: compactBarPosition,
+            searchEngine: searchEngine,
+            customSearchTemplate: customSearchTemplate,
+            adBlockEnabled: adBlockEnabled,
+            adBlockAllowlist: adBlockAllowlist,
+            httpsOnlyEnabled: httpsOnlyEnabled,
+            defaultZoom: defaultZoom,
+            forceDarkModeDefault: forceDarkModeDefault,
+            requestDesktopDefault: requestDesktopDefault,
+            languageCode: languageCode,
+            textScale: textScale,
+            highContrast: highContrast,
+            reducedMotion: reducedMotion,
+            quickDials: quickDials,
+            selectedAppIconID: selectedAppIconID,
+            syncAppIconToHomeLogo: syncAppIconToHomeLogo,
+            toolbarDensity: toolbarDensity,
+            glassIntensity: glassIntensity,
+            autoCollapseToolbarOnScroll: autoCollapseToolbarOnScroll,
+            pinnedToolbarActions: pinnedToolbarActions,
+            showQuickDial: showQuickDial,
+            quickDialGridSize: quickDialGridSize,
+            showNewTabLogo: showNewTabLogo,
+            showNewTabSearchBar: showNewTabSearchBar,
+            startupBehavior: startupBehavior,
+            customHomepageURL: customHomepageURL,
+            defaultBrowsingMode: defaultBrowsingMode,
+            newTabPosition: newTabPosition,
+            autoClearDataOnClose: autoClearDataOnClose,
+            blockPopups: blockPopups,
+            stripTrackingParamsNormalMode: stripTrackingParamsNormalMode,
+            javascriptEnabled: javascriptEnabled,
+            pullToRefreshEnabled: pullToRefreshEnabled,
+            edgeSwipeNavigationEnabled: edgeSwipeNavigationEnabled,
+            confirmBeforeCloseAllTabs: confirmBeforeCloseAllTabs,
+            tapImageActionsEnabled: tapImageActionsEnabled,
+            defaultLinkOpening: defaultLinkOpening,
+            showDownloadConfirmation: showDownloadConfirmation,
+            downloadExportBehavior: downloadExportBehavior,
+            preferredTranslateTargetCode: preferredTranslateTargetCode
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try? encoder.encode(payload)
+    }
+
+    @discardableResult
+    func importSettingsJSON(_ data: Data) -> Bool {
+        guard let payload = try? JSONDecoder().decode(SettingsBackupPayload.self, from: data) else {
+            return false
+        }
+        themeMode = payload.themeMode
+        accentPreset = payload.accentPreset
+        customAccentHex = payload.customAccentHex
+        wallpaperPreset = payload.wallpaperPreset
+        tabBarStyle = payload.tabBarStyle
+        compactBarPosition = payload.compactBarPosition
+        searchEngine = payload.searchEngine
+        customSearchTemplate = payload.customSearchTemplate
+        adBlockEnabled = payload.adBlockEnabled
+        adBlockAllowlist = payload.adBlockAllowlist
+        httpsOnlyEnabled = payload.httpsOnlyEnabled
+        defaultZoom = payload.defaultZoom
+        forceDarkModeDefault = payload.forceDarkModeDefault
+        requestDesktopDefault = payload.requestDesktopDefault
+        languageCode = payload.languageCode
+        textScale = payload.textScale
+        highContrast = payload.highContrast
+        reducedMotion = payload.reducedMotion
+        quickDials = payload.quickDials
+        selectedAppIconID = payload.selectedAppIconID
+        syncAppIconToHomeLogo = payload.syncAppIconToHomeLogo
+        toolbarDensity = payload.toolbarDensity
+        glassIntensity = payload.glassIntensity
+        autoCollapseToolbarOnScroll = payload.autoCollapseToolbarOnScroll
+        pinnedToolbarActions = payload.pinnedToolbarActions
+        showQuickDial = payload.showQuickDial
+        quickDialGridSize = payload.quickDialGridSize
+        showNewTabLogo = payload.showNewTabLogo
+        showNewTabSearchBar = payload.showNewTabSearchBar
+        startupBehavior = payload.startupBehavior
+        customHomepageURL = payload.customHomepageURL
+        defaultBrowsingMode = payload.defaultBrowsingMode
+        newTabPosition = payload.newTabPosition
+        autoClearDataOnClose = payload.autoClearDataOnClose
+        blockPopups = payload.blockPopups
+        stripTrackingParamsNormalMode = payload.stripTrackingParamsNormalMode
+        javascriptEnabled = payload.javascriptEnabled
+        pullToRefreshEnabled = payload.pullToRefreshEnabled
+        edgeSwipeNavigationEnabled = payload.edgeSwipeNavigationEnabled
+        confirmBeforeCloseAllTabs = payload.confirmBeforeCloseAllTabs
+        tapImageActionsEnabled = payload.tapImageActionsEnabled
+        defaultLinkOpening = payload.defaultLinkOpening
+        showDownloadConfirmation = payload.showDownloadConfirmation
+        downloadExportBehavior = payload.downloadExportBehavior
+        preferredTranslateTargetCode = payload.preferredTranslateTargetCode
+        return true
+    }
+
+    func resetToDefaults() {
+        themeMode = .system
+        accentPreset = .green
+        customAccentHex = ""
+        wallpaperPreset = .parrotNight
+        clearCustomWallpaper()
+        wallpaperDimAmount = 0.35
+        wallpaperBlurRadius = 0
+        tabBarStyle = .horizontal
+        compactBarPosition = .bottom
+        searchEngine = .duckduckgo
+        customSearchTemplate = ""
+        adBlockEnabled = true
+        adBlockAllowlist = []
+        httpsOnlyEnabled = false
+        defaultZoom = 1.0
+        forceDarkModeDefault = false
+        requestDesktopDefault = false
+        siteZoomOverrides = [:]
+        siteContentModeOverrides = [:]
+        siteForceDarkOverrides = [:]
+        readerFont = .sans
+        readerTheme = .dark
+        readerFontSize = 18
+        languageCode = L10n.systemLanguageCode
+        textScale = 1.0
+        highContrast = false
+        reducedMotion = false
+        quickDials = QuickDialItem.defaults
+        selectedAppIconID = "default"
+        syncAppIconToHomeLogo = true
+        toolbarDensity = .standard
+        glassIntensity = 0.08
+        autoCollapseToolbarOnScroll = true
+        pinnedToolbarActions = [.translate, .sendTab]
+        showQuickDial = true
+        quickDialGridSize = .medium
+        showNewTabLogo = true
+        showNewTabSearchBar = true
+        startupBehavior = .restoreSession
+        customHomepageURL = "https://duckduckgo.com"
+        defaultBrowsingMode = .normal
+        newTabPosition = .end
+        autoClearDataOnClose = false
+        blockPopups = false
+        stripTrackingParamsNormalMode = false
+        javascriptEnabled = true
+        siteJavaScriptOverrides = [:]
+        pullToRefreshEnabled = true
+        edgeSwipeNavigationEnabled = true
+        confirmBeforeCloseAllTabs = true
+        tapImageActionsEnabled = true
+        defaultLinkOpening = .currentTab
+        showDownloadConfirmation = false
+        downloadExportBehavior = .saveToDownloads
+        siteTranslationRules = [:]
+        preferredTranslateTargetCode = L10n.systemLanguageCode
+    }
+
     private func saveCodable<T: Encodable>(_ value: T, forKey key: String) {
         if let data = try? JSONEncoder().encode(value) {
             defaults.set(data, forKey: key)
@@ -326,5 +653,82 @@ final class BrowserSettings: ObservableObject {
         static let customWallpaperFilename = "pw.settings.customWallpaperFilename"
         static let wallpaperDimAmount = "pw.settings.wallpaperDimAmount"
         static let wallpaperBlurRadius = "pw.settings.wallpaperBlurRadius"
+        static let selectedAppIconID = "pw.settings.selectedAppIconID"
+        static let syncAppIconToHomeLogo = "pw.settings.syncAppIconToHomeLogo"
+        static let customAccentHex = "pw.settings.customAccentHex"
+        static let toolbarDensity = "pw.settings.toolbarDensity"
+        static let glassIntensity = "pw.settings.glassIntensity"
+        static let autoCollapseToolbarOnScroll = "pw.settings.autoCollapseToolbarOnScroll"
+        static let pinnedToolbarActions = "pw.settings.pinnedToolbarActions"
+        static let showQuickDial = "pw.settings.showQuickDial"
+        static let quickDialGridSize = "pw.settings.quickDialGridSize"
+        static let showNewTabLogo = "pw.settings.showNewTabLogo"
+        static let showNewTabSearchBar = "pw.settings.showNewTabSearchBar"
+        static let startupBehavior = "pw.settings.startupBehavior"
+        static let customHomepageURL = "pw.settings.customHomepageURL"
+        static let defaultBrowsingMode = "pw.settings.defaultBrowsingMode"
+        static let newTabPosition = "pw.settings.newTabPosition"
+        static let autoClearDataOnClose = "pw.settings.autoClearDataOnClose"
+        static let blockPopups = "pw.settings.blockPopups"
+        static let stripTrackingParamsNormalMode = "pw.settings.stripTrackingParamsNormalMode"
+        static let javascriptEnabled = "pw.settings.javascriptEnabled"
+        static let siteJavaScriptOverrides = "pw.settings.siteJavaScriptOverrides"
+        static let pullToRefreshEnabled = "pw.settings.pullToRefreshEnabled"
+        static let edgeSwipeNavigationEnabled = "pw.settings.edgeSwipeNavigationEnabled"
+        static let confirmBeforeCloseAllTabs = "pw.settings.confirmBeforeCloseAllTabs"
+        static let tapImageActionsEnabled = "pw.settings.tapImageActionsEnabled"
+        static let defaultLinkOpening = "pw.settings.defaultLinkOpening"
+        static let showDownloadConfirmation = "pw.settings.showDownloadConfirmation"
+        static let downloadExportBehavior = "pw.settings.downloadExportBehavior"
+        static let siteTranslationRules = "pw.settings.siteTranslationRules"
+        static let preferredTranslateTargetCode = "pw.settings.preferredTranslateTargetCode"
     }
+}
+
+struct SettingsBackupPayload: Codable {
+    var themeMode: ThemeMode
+    var accentPreset: AccentPreset
+    var customAccentHex: String
+    var wallpaperPreset: WallpaperPreset
+    var tabBarStyle: TabBarStyle
+    var compactBarPosition: CompactBarPosition
+    var searchEngine: SearchEngine
+    var customSearchTemplate: String
+    var adBlockEnabled: Bool
+    var adBlockAllowlist: [String]
+    var httpsOnlyEnabled: Bool
+    var defaultZoom: Double
+    var forceDarkModeDefault: Bool
+    var requestDesktopDefault: Bool
+    var languageCode: String
+    var textScale: Double
+    var highContrast: Bool
+    var reducedMotion: Bool
+    var quickDials: [QuickDialItem]
+    var selectedAppIconID: String
+    var syncAppIconToHomeLogo: Bool
+    var toolbarDensity: ToolbarDensity
+    var glassIntensity: Double
+    var autoCollapseToolbarOnScroll: Bool
+    var pinnedToolbarActions: [ToolbarQuickAction]
+    var showQuickDial: Bool
+    var quickDialGridSize: QuickDialGridSize
+    var showNewTabLogo: Bool
+    var showNewTabSearchBar: Bool
+    var startupBehavior: StartupBehavior
+    var customHomepageURL: String
+    var defaultBrowsingMode: BrowsingMode
+    var newTabPosition: NewTabPosition
+    var autoClearDataOnClose: Bool
+    var blockPopups: Bool
+    var stripTrackingParamsNormalMode: Bool
+    var javascriptEnabled: Bool
+    var pullToRefreshEnabled: Bool
+    var edgeSwipeNavigationEnabled: Bool
+    var confirmBeforeCloseAllTabs: Bool
+    var tapImageActionsEnabled: Bool
+    var defaultLinkOpening: LinkOpenBehavior
+    var showDownloadConfirmation: Bool
+    var downloadExportBehavior: DownloadExportBehavior
+    var preferredTranslateTargetCode: String
 }

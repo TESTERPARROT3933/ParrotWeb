@@ -9,6 +9,7 @@ struct IPadBrowserShell: View {
     private var collapseProgress: CGFloat {
         guard let tab = model.activeTab, tab.url != nil, !isOmniboxFocused else { return 0 }
         if model.isFullscreenChromeHidden { return 1 }
+        guard settings.autoCollapseToolbarOnScroll else { return 0 }
         return tab.chromeCollapseProgress
     }
 
@@ -28,10 +29,13 @@ struct IPadBrowserShell: View {
         VStack(spacing: 0) {
             // Safe-area-pinned, clipped Firefox-style continuous scroll-reactive chrome
             VStack(spacing: 0) {
+                let tabStripH = settings.toolbarDensity.iPadTabStripHeight
+                let barH = settings.toolbarDensity.iPadBarHeight
+
                 if settings.tabBarStyle == .horizontal {
                     horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
-                        .frame(height: max(0, 34 * (1 - progress)))
-                        .offset(y: -34 * progress)
+                        .frame(height: max(0, tabStripH * (1 - progress)))
+                        .offset(y: -tabStripH * progress)
                         .opacity(tabBarOpacity)
                         .clipped()
                 }
@@ -47,7 +51,7 @@ struct IPadBrowserShell: View {
                             .allowsHitTesting(progress >= 0.5)
                     }
                 }
-                .frame(height: 44 - (22 * progress))
+                .frame(height: barH - ((barH - 22) * progress))
                 .clipped()
             }
             .clipped()
@@ -199,7 +203,7 @@ struct IPadBrowserShell: View {
                     .foregroundStyle(modeTint)
                 }
 
-                TextField("Search or enter website", text: $model.omniboxText)
+                TextField(L10n.t("search_or_url", lang: settings.effectiveLanguageCode), text: $model.omniboxText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -244,7 +248,7 @@ struct IPadBrowserShell: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .liquidGlassCapsule(tint: isOmniboxFocused ? modeTint : .clear, tintOpacity: isOmniboxFocused ? 0.1 : 0.03)
+            .liquidGlassCapsule(tint: isOmniboxFocused ? modeTint : .clear, tintOpacity: isOmniboxFocused ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4)
             .contextMenu {
                 Button {
                     _ = model.pasteAndGo()
@@ -261,19 +265,10 @@ struct IPadBrowserShell: View {
                 }
             }
 
-            // Streamlined right actions
+            // Customizable pinned quick actions + core controls
             HStack(spacing: 12) {
-                Button {
-                    model.activeSheet = .sendTab
-                } label: {
-                    Image(systemName: "paperplane")
-                }
-
-                Button {
-                    model.toggleSplitView()
-                } label: {
-                    Image(systemName: "rectangle.split.2x1")
-                        .foregroundStyle(model.isSplitViewActive ? modeTint : .primary)
+                ForEach(settings.pinnedToolbarActions) { action in
+                    pinnedActionButton(action, modeTint: modeTint)
                 }
 
                 Button {
@@ -303,6 +298,45 @@ struct IPadBrowserShell: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(chromeBg)
+    }
+
+    @ViewBuilder
+    private func pinnedActionButton(_ action: ToolbarQuickAction, modeTint: Color) -> some View {
+        switch action {
+        case .translate:
+            Button { model.activeSheet = .translate } label: {
+                Image(systemName: action.sfSymbol)
+                    .foregroundStyle((model.activeTab?.isTranslated ?? false) ? modeTint : .primary)
+            }
+        case .readerMode:
+            Button { model.activeSheet = .readerOptions } label: {
+                Image(systemName: action.sfSymbol)
+                    .foregroundStyle((model.activeTab?.readerModeEnabled ?? false) ? modeTint : .primary)
+            }
+        case .forceDark:
+            Button {
+                guard let tab = model.activeTab else { return }
+                let next = !tab.forceDarkEnabled
+                tab.setForceDark(next)
+                settings.setForceDark(next, forHost: tab.url?.host)
+            } label: {
+                Image(systemName: action.sfSymbol)
+                    .foregroundStyle((model.activeTab?.forceDarkEnabled ?? false) ? modeTint : .primary)
+            }
+        case .sendTab:
+            Button { model.activeSheet = .sendTab } label: {
+                Image(systemName: action.sfSymbol)
+            }
+        case .downloads:
+            Button { model.activeSheet = .downloads } label: {
+                Image(systemName: action.sfSymbol)
+            }
+        case .splitView:
+            Button { model.toggleSplitView() } label: {
+                Image(systemName: action.sfSymbol)
+                    .foregroundStyle(model.isSplitViewActive ? modeTint : .primary)
+            }
+        }
     }
 
     // MARK: - Horizontal Tab Strip
