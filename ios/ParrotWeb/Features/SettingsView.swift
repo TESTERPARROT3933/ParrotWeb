@@ -162,9 +162,10 @@ struct SettingsView: View {
                 guard let newItem else { return }
                 Task {
                     if let data = try? await newItem.loadTransferable(type: Data.self) {
-                        settings.saveCustomWallpaperData(data)
+                        await settings.setCustomWallpaperAsync(from: data)
                         model.showToast("Custom wallpaper applied")
                     }
+                    selectedPhotoItem = nil
                 }
             }
         }

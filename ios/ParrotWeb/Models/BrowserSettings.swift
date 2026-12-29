@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -88,6 +89,7 @@ final class BrowserSettings: ObservableObject {
         didSet { defaults.set(wallpaperBlurRadius, forKey: Keys.wallpaperBlurRadius) }
     }
     @Published private(set) var customWallpaperVersion: Int = 0
+    @Published private(set) var customWallpaperImage: UIImage?
 
     var isRTL: Bool {
         BrowserLanguage.isRTLCode(languageCode)
@@ -136,6 +138,7 @@ final class BrowserSettings: ObservableObject {
         let storedDim = defaults.object(forKey: Keys.wallpaperDimAmount) as? Double
         self.wallpaperDimAmount = storedDim ?? 0.35
         self.wallpaperBlurRadius = defaults.double(forKey: Keys.wallpaperBlurRadius)
+        self.customWallpaperImage = Self.loadImageFromDisk(url: self.customWallpaperURL)
     }
 
     var customWallpaperURL: URL? {
@@ -145,6 +148,47 @@ final class BrowserSettings: ObservableObject {
         return appSupport.appendingPathComponent("ParrotWeb", isDirectory: true).appendingPathComponent(name)
     }
 
+    nonisolated static func downsampleWallpaperData(_ data: Data, maxPixelSize: Int = 1920) -> Data? {
+        let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
+            return UIImage(data: data)?.jpegData(compressionQuality: 0.82)
+        }
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
+            return UIImage(data: data)?.jpegData(compressionQuality: 0.82)
+        }
+        return UIImage(cgImage: cgImage).jpegData(compressionQuality: 0.82)
+    }
+
+    nonisolated private static func loadImageFromDisk(url: URL?) -> UIImage? {
+        guard let url, let data = try? Data(contentsOf: url) else { return nil }
+        return UIImage(data: data)
+    }
+
+    func setCustomWallpaperAsync(from data: Data) async {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let dir = appSupport.appendingPathComponent("ParrotWeb", isDirectory: true)
+        let filename = "custom-wallpaper.jpg"
+        let dest = dir.appendingPathComponent(filename)
+
+        let preparedImage: UIImage? = await Task.detached(priority: .userInitiated) {
+            let jpeg = Self.downsampleWallpaperData(data, maxPixelSize: 1920) ?? data
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? jpeg.write(to: dest, options: [.atomic])
+            return UIImage(data: jpeg)
+        }.value
+
+        customWallpaperFilename = filename
+        customWallpaperImage = preparedImage
+        customWallpaperVersion += 1
+    }
+
     func saveCustomWallpaperData(_ data: Data) {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
@@ -152,18 +196,18 @@ final class BrowserSettings: ObservableObject {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let filename = "custom-wallpaper.jpg"
         let dest = dir.appendingPathComponent(filename)
-        if let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.86) {
-            try? jpeg.write(to: dest, options: [.atomic])
-        } else {
-            try? data.write(to: dest, options: [.atomic])
-        }
+        let jpeg = Self.downsampleWallpaperData(data, maxPixelSize: 1920) ?? data
+        try? jpeg.write(to: dest, options: [.atomic])
         customWallpaperFilename = filename
+        customWallpaperImage = UIImage(data: jpeg)
         customWallpaperVersion += 1
     }
 
     func loadCustomWallpaperImage() -> UIImage? {
-        guard let url = customWallpaperURL, let data = try? Data(contentsOf: url) else { return nil }
-        return UIImage(data: data)
+        if let cached = customWallpaperImage { return cached }
+        let loaded = Self.loadImageFromDisk(url: customWallpaperURL)
+        customWallpaperImage = loaded
+        return loaded
     }
 
     func clearCustomWallpaper() {
@@ -171,6 +215,7 @@ final class BrowserSettings: ObservableObject {
             try? FileManager.default.removeItem(at: url)
         }
         customWallpaperFilename = nil
+        customWallpaperImage = nil
         customWallpaperVersion += 1
     }
 

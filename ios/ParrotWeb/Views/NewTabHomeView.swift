@@ -13,11 +13,8 @@ struct NewTabHomeView: View {
     var body: some View {
         let modeTint = ThemePalette.modeTint(for: tab.mode, accent: settings.accentColor)
 
-        ZStack {
-            wallpaperBackground
-
-            ScrollView {
-                VStack(spacing: 24) {
+        ScrollView {
+            VStack(spacing: 24) {
                     VStack(spacing: 10) {
                         if tab.mode == .normal {
                             Image("ParrotLogo")
@@ -162,8 +159,11 @@ struct NewTabHomeView: View {
                 }
                 .padding(.bottom, 40)
             }
-        }
-        .alert("Add Quick Dial", isPresented: $showingAddShortcut) {
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                wallpaperBackground
+            }
+            .alert("Add Quick Dial", isPresented: $showingAddShortcut) {
             TextField("Title", text: $newShortcutTitle)
             TextField("https://example.com", text: $newShortcutURL)
                 .textInputAutocapitalization(.never)
@@ -186,7 +186,7 @@ struct NewTabHomeView: View {
 
     @ViewBuilder
     private var wallpaperBackground: some View {
-        if tab.mode == .normal, let customImage = settings.loadCustomWallpaperImage() {
+        if tab.mode == .normal, let customImage = settings.customWallpaperImage {
             GeometryReader { geo in
                 Image(uiImage: customImage)
                     .resizable()
@@ -196,7 +196,7 @@ struct NewTabHomeView: View {
                     .blur(radius: settings.wallpaperBlurRadius)
                     .overlay(Color.black.opacity(settings.wallpaperDimAmount))
             }
-            .id(settings.customWallpaperVersion)
+            .allowsHitTesting(false)
             .ignoresSafeArea()
         } else {
             LinearGradient(
@@ -204,6 +204,7 @@ struct NewTabHomeView: View {
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
+            .allowsHitTesting(false)
             .ignoresSafeArea()
         }
     }

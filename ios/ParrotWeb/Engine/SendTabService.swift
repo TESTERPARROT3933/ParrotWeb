@@ -51,7 +51,6 @@ struct SendTabBeacon: Codable, Equatable {
 final class SendTabService: ObservableObject {
     static let bonjourServiceType = "_parrotweb-tab._tcp"
     static let discoveryUDPPort: UInt16 = 45891
-    static let defaultHTTPPort: UInt16 = 45893
 
     @Published private(set) var discoveredDevices: [DiscoveredDevice] = []
     @Published var manualDevices: [DiscoveredDevice] = []
@@ -68,8 +67,6 @@ final class SendTabService: ObservableObject {
     private var udpListener: NWListener?
     private var bonjourBrowser: NWBrowser?
     private var beaconTimer: Timer?
-    private var outboxPollTimer: Timer?
-    private var seenOutboxIds: Set<String> = []
     private let queue = DispatchQueue(label: "com.parrotweb.sendtab.network", qos: .utility)
 
     var allDevices: [DiscoveredDevice] {
@@ -113,15 +110,12 @@ final class SendTabService: ObservableObject {
         startUDPListener()
         startBonjourBrowser()
         startBeaconBroadcast()
-        startOutboxPolling()
     }
 
     func stop() {
         isRunning = false
         beaconTimer?.invalidate()
         beaconTimer = nil
-        outboxPollTimer?.invalidate()
-        outboxPollTimer = nil
         httpListener?.cancel()
         httpListener = nil
         udpListener?.cancel()
@@ -258,8 +252,7 @@ final class SendTabService: ObservableObject {
         do {
             let params = NWParameters.tcp
             params.includePeerToPeer = true
-            let preferredPort = NWEndpoint.Port(rawValue: Self.defaultHTTPPort)
-            let listener = (try? NWListener(using: params, on: preferredPort!)) ?? (try NWListener(using: params))
+            let listener = try NWListener(using: params)
             listener.service = NWListener.Service(
                 name: deviceName,
                 type: Self.bonjourServiceType,
@@ -289,26 +282,10 @@ final class SendTabService: ObservableObject {
     nonisolated private func handleIncomingHTTPConnection(_ connection: NWConnection) {
         let q = self.queue
         connection.start(queue: q)
-        receiveHTTPChunks(connection: connection, buffer: Data())
-    }
-
-    nonisolated private func receiveHTTPChunks(connection: NWConnection, buffer: Data) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
-            guard let self else {
-                connection.cancel()
-                return
-            }
-            var nextBuffer = buffer
-            if let data {
-                nextBuffer.append(data)
-            }
-            let readyToParse = Self.isHTTPRequestComplete(nextBuffer) || isComplete || error != nil
-            if !readyToParse && nextBuffer.count < 65536 {
-                self.receiveHTTPChunks(connection: connection, buffer: nextBuffer)
-                return
-            }
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
             defer { connection.cancel() }
-            guard let payload = Self.parseIncomingHTTPRequest(nextBuffer),
+            guard let data,
+                  let payload = Self.parseIncomingHTTPRequest(data),
                   let url = URL(string: payload.url) else {
                 let bad = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 connection.send(content: bad.data(using: .utf8), completion: .idempotent)
@@ -319,87 +296,11 @@ final class SendTabService: ObservableObject {
             connection.send(content: ok.data(using: .utf8), completion: .idempotent)
 
             Task { @MainActor in
-                self.incomingTab = IncomingTabEvent(
+                self?.incomingTab = IncomingTabEvent(
                     url: url,
                     title: payload.title,
                     senderName: payload.senderName
                 )
-            }
-        }
-    }
-
-    nonisolated static func isHTTPRequestComplete(_ data: Data) -> Bool {
-        guard let raw = String(data: data, encoding: .utf8),
-              let headerEnd = raw.range(of: "\r\n\r\n") else {
-            return false
-        }
-        let headerPart = raw[..<headerEnd.lowerBound]
-        let bodyPart = raw[headerEnd.upperBound...]
-        for line in headerPart.split(separator: "\r\n") {
-            let lower = line.lowercased()
-            if lower.hasPrefix("content-length:") {
-                let valStr = lower.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)
-                if let expected = Int(valStr) {
-                    return bodyPart.utf8.count >= expected
-                }
-            }
-        }
-        return !bodyPart.isEmpty
-    }
-
-    private func startOutboxPolling() {
-        outboxPollTimer?.invalidate()
-        outboxPollTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                await self?.pollPairedPCOutboxes()
-            }
-        }
-    }
-
-    private func pollPairedPCOutboxes() async {
-        let targets = allDevices
-        guard !targets.isEmpty else { return }
-        for device in targets {
-            var comps = URLComponents()
-            comps.scheme = "http"
-            comps.host = device.host
-            comps.port = device.port
-            comps.path = "/outbox"
-            var qItems = [URLQueryItem(name: "deviceId", value: deviceId)]
-            if !device.token.isEmpty {
-                qItems.append(URLQueryItem(name: "token", value: device.token))
-            }
-            comps.queryItems = qItems
-            guard let url = comps.url else { continue }
-
-            var req = URLRequest(url: url)
-            req.timeoutInterval = 2.0
-            if !device.token.isEmpty {
-                req.setValue(device.token, forHTTPHeaderField: "X-Parrot-Token")
-            }
-
-            do {
-                let (data, response) = try await URLSession.shared.data(for: req)
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                      let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                      let tabs = root["tabs"] as? [[String: Any]] else {
-                    continue
-                }
-                for item in tabs {
-                    let tabId = (item["id"] as? String) ?? UUID().uuidString
-                    guard !seenOutboxIds.contains(tabId) else { continue }
-                    seenOutboxIds.insert(tabId)
-                    if let urlStr = item["url"] as? String,
-                       let tabURL = URL(string: urlStr),
-                       let scheme = tabURL.scheme?.lowercased(),
-                       scheme == "http" || scheme == "https" {
-                        let title = (item["title"] as? String) ?? urlStr
-                        let sender = (item["senderName"] as? String) ?? device.name
-                        incomingTab = IncomingTabEvent(url: tabURL, title: title, senderName: sender)
-                    }
-                }
-            } catch {
-                // Device offline or unreachable; ignore silently
             }
         }
     }
