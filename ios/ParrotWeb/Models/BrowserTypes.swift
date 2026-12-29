@@ -539,6 +539,7 @@ enum AppSheet: Identifiable {
     case readerOptions
     case sidePanel
     case pageMenu
+    case sendTab
     case oauthPopup(url: URL)
 
     var id: String {
@@ -556,6 +557,7 @@ enum AppSheet: Identifiable {
         case .readerOptions: return "readerOptions"
         case .sidePanel: return "sidePanel"
         case .pageMenu: return "pageMenu"
+        case .sendTab: return "sendTab"
         case .oauthPopup(let url): return "oauthPopup-\(url.absoluteString)"
         }
     }

@@ -5,7 +5,7 @@ import UIKit
 import WebKit
 
 @MainActor
-final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UIScrollViewDelegate {
     let id: UUID
     let mode: BrowsingMode
 
@@ -18,6 +18,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     @Published var isSecure: Bool = true
     @Published var certificateInfo: SecurityCertificateInfo?
     @Published var snapshotImage: UIImage?
+    @Published var faviconImage: UIImage?
+    @Published var faviconURL: URL?
+    @Published var isChromeCollapsed: Bool = false
     @Published var zoomLevel: Double
     @Published var contentMode: SiteContentMode
     @Published var readerModeEnabled: Bool = false
@@ -32,6 +35,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     let webView: WKWebView
     private var observations: [NSKeyValueObservation] = []
     private weak var refreshControl: UIRefreshControl?
+    private var lastScrollOffsetY: CGFloat = 0
 
     // Callbacks wired by BrowserModel
     var onOpenNewTab: ((URL, BrowsingMode) -> Void)?
@@ -71,6 +75,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         config.allowsInlineMediaPlayback = true
         config.allowsPictureInPictureMediaPlayback = true
         config.allowsAirPlayForMediaPlayback = true
+        config.preferences.isElementFullscreenEnabled = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.applicationNameForUserAgent = "Version/17.5 Safari/605.1.15 ParrotWeb/1.0"
 
@@ -94,6 +99,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         let rc = UIRefreshControl()
         rc.addTarget(self, action: #selector(handlePullToRefresh), for: .valueChanged)
         webView.scrollView.refreshControl = rc
+        webView.scrollView.delegate = self
         self.refreshControl = rc
 
         setupObservers()
@@ -167,13 +173,65 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         self.isTranslated = false
         self.translatedLanguageCode = nil
         self.readerModeEnabled = false
+        self.isChromeCollapsed = false
         self.blockedCount = 0
+        self.faviconImage = url.host.flatMap { FaviconService.shared.cachedImage(forHost: $0) }
         var request = URLRequest(url: url)
         if mode == .parrotMax {
             request.setValue("1", forHTTPHeaderField: "DNT")
             request.setValue("1", forHTTPHeaderField: "Sec-GPC")
         }
         webView.load(request)
+    }
+
+    func expandChrome() {
+        if isChromeCollapsed {
+            isChromeCollapsed = false
+        }
+    }
+
+    nonisolated func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        let offsetY = scrollView.contentOffset.y
+        let contentHeight = scrollView.contentSize.height
+        let frameHeight = scrollView.bounds.height
+        let isDragging = scrollView.isDragging || scrollView.isDecelerating
+        Task { @MainActor in
+            guard self.url != nil, contentHeight > frameHeight + 80 else {
+                if self.isChromeCollapsed { self.isChromeCollapsed = false }
+                self.lastScrollOffsetY = offsetY
+                return
+            }
+            let delta = offsetY - self.lastScrollOffsetY
+            if offsetY <= 10 {
+                if self.isChromeCollapsed { self.isChromeCollapsed = false }
+            } else if isDragging {
+                if delta > 14 && offsetY > 44 && !self.isChromeCollapsed {
+                    self.isChromeCollapsed = true
+                } else if delta < -14 && self.isChromeCollapsed {
+                    self.isChromeCollapsed = false
+                }
+            }
+            self.lastScrollOffsetY = offsetY
+        }
+    }
+
+    private func refreshFavicon() {
+        guard let pageURL = webView.url else { return }
+        let allowThirdParty = (mode != .parrotMax)
+        webView.evaluateJavaScript(PageScripts.extractFaviconURLJS) { [weak self] result, _ in
+            let explicitURL = (result as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }
+            Task { @MainActor in
+                guard let self else { return }
+                self.faviconURL = explicitURL
+                if let img = await FaviconService.shared.fetchFavicon(
+                    for: pageURL,
+                    explicitIconURL: explicitURL,
+                    allowThirdPartyFallback: allowThirdParty
+                ) {
+                    self.faviconImage = img
+                }
+            }
+        }
     }
 
     func reload() {
@@ -490,6 +548,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             if let currentURL = webView.url {
                 self.onDidCommitNavigation?(self, currentURL, self.title)
             }
+            self.refreshFavicon()
             self.captureSnapshot()
         }
     }

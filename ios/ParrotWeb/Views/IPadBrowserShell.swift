@@ -6,17 +6,26 @@ struct IPadBrowserShell: View {
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var isOmniboxFocused: Bool
 
+    private var isCollapsed: Bool {
+        guard let tab = model.activeTab, tab.url != nil else { return false }
+        return (tab.isChromeCollapsed || model.isFullscreenChromeHidden) && !isOmniboxFocused
+    }
+
     var body: some View {
         let mode = model.activeMode
         let modeTint = ThemePalette.modeTint(for: mode, accent: settings.accentColor)
         let chromeBg = ThemePalette.chromeBackground(for: mode, colorScheme: colorScheme, highContrast: settings.highContrast)
 
         VStack(spacing: 0) {
-            if settings.tabBarStyle == .horizontal {
-                horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
-            }
+            if isCollapsed, let tab = model.activeTab {
+                collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+            } else {
+                if settings.tabBarStyle == .horizontal {
+                    horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
+                }
 
-            topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+            }
 
             if let tab = model.activeTab, tab.isLoading {
                 ProgressView(value: tab.estimatedProgress)
@@ -26,28 +35,62 @@ struct IPadBrowserShell: View {
             }
 
             HStack(spacing: 0) {
-                if settings.tabBarStyle == .sidebar && model.isSidebarVisible {
+                if !isCollapsed && settings.tabBarStyle == .sidebar && model.isSidebarVisible {
                     verticalSidebar(modeTint: modeTint, chromeBg: chromeBg)
-                        .frame(width: 256)
+                        .frame(width: 248)
                     Divider()
                 }
 
                 webWorkspaceArea(modeTint: modeTint)
 
-                if model.isSidePanelOpen {
+                if !isCollapsed && model.isSidePanelOpen {
                     Divider()
                     SidePanelView(model: model)
-                        .frame(width: 320)
+                        .frame(width: 312)
                 }
             }
         }
         .background(chromeBg.ignoresSafeArea())
+        .animation(settings.reducedMotion ? nil : .easeInOut(duration: 0.22), value: isCollapsed)
         .onChange(of: model.shouldFocusOmnibox) { _, shouldFocus in
             if shouldFocus {
+                model.isFullscreenChromeHidden = false
+                model.activeTab?.expandChrome()
                 isOmniboxFocused = true
                 model.shouldFocusOmnibox = false
             }
         }
+    }
+
+    // MARK: - Safari-Style Collapsed Domain Bar
+
+    private func collapsedDomainBar(tab: BrowserTab, mode: BrowsingMode, modeTint: Color, chromeBg: Color) -> some View {
+        HStack {
+            Spacer()
+            Button {
+                model.isFullscreenChromeHidden = false
+                tab.expandChrome()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
+                        .font(.caption2)
+                        .foregroundStyle(tab.isSecure ? modeTint : .orange)
+                    Text(URLResolver.displayHost(for: tab.url))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .environment(\.layoutDirection, .leftToRight)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 5)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
+            }
+            .buttonStyle(.plain)
+            Spacer()
+        }
+        .padding(.vertical, 4)
+        .background(chromeBg.opacity(0.92))
     }
 
     // MARK: - Top Omnibox Bar
@@ -61,21 +104,18 @@ struct IPadBrowserShell: View {
                     }
                 } label: {
                     Image(systemName: "sidebar.leading")
+                        .font(.system(size: 16, weight: .medium))
                 }
                 .buttonStyle(.plain)
             }
 
-            HStack(spacing: 6) {
-                Button {
-                    model.activeTab?.goBack()
-                } label: {
+            HStack(spacing: 10) {
+                Button { model.activeTab?.goBack() } label: {
                     Image(systemName: ThemePalette.backSymbol(isRTL: settings.isRTL))
                 }
                 .disabled(!(model.activeTab?.canGoBack ?? false))
 
-                Button {
-                    model.activeTab?.goForward()
-                } label: {
+                Button { model.activeTab?.goForward() } label: {
                     Image(systemName: ThemePalette.forwardSymbol(isRTL: settings.isRTL))
                 }
                 .disabled(!(model.activeTab?.canGoForward ?? false))
@@ -90,38 +130,35 @@ struct IPadBrowserShell: View {
                     Image(systemName: model.activeTab?.isLoading == true ? "xmark" : "arrow.clockwise")
                 }
             }
+            .font(.system(size: 15, weight: .medium))
             .buttonStyle(.plain)
 
-            // Mode menu pill
+            // Mode switcher pill
             Menu {
-                Button {
-                    _ = model.createTab(mode: .normal, url: nil, select: true)
-                } label: {
+                Button { _ = model.createTab(mode: .normal, url: nil, select: true) } label: {
                     Label("New Normal Tab", systemImage: BrowsingMode.normal.sfSymbol)
                 }
-                Button {
-                    _ = model.createTab(mode: .incognito, url: nil, select: true)
-                } label: {
+                Button { _ = model.createTab(mode: .incognito, url: nil, select: true) } label: {
                     Label("New Incognito Tab", systemImage: BrowsingMode.incognito.sfSymbol)
                 }
-                Button {
-                    _ = model.createTab(mode: .parrotMax, url: nil, select: true)
-                } label: {
+                Button { _ = model.createTab(mode: .parrotMax, url: nil, select: true) } label: {
                     Label("New Parrot Mode Tab", systemImage: BrowsingMode.parrotMax.sfSymbol)
                 }
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: mode.sfSymbol)
-                    Text(mode.shortTitle)
-                        .font(.caption.weight(.semibold))
+                    if mode != .normal {
+                        Text(mode.shortTitle)
+                            .font(.caption.weight(.semibold))
+                    }
                 }
                 .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(modeTint.opacity(0.18), in: Capsule())
+                .padding(.vertical, 6)
+                .background(modeTint.opacity(0.16), in: Capsule())
                 .foregroundStyle(modeTint)
             }
 
-            // Address Bar
+            // Clean centered omnibox with Paste & Go
             HStack(spacing: 8) {
                 Button {
                     model.activeSheet = .certificate
@@ -153,47 +190,65 @@ struct IPadBrowserShell: View {
                         isOmniboxFocused = false
                     }
 
-                if !model.omniboxText.isEmpty && isOmniboxFocused {
+                if isOmniboxFocused {
                     Button {
-                        model.omniboxText = ""
+                        if model.pasteAndGo() {
+                            isOmniboxFocused = false
+                        }
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                        Label("Paste & Go", systemImage: "doc.on.clipboard")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(modeTint.opacity(0.18), in: Capsule())
+                            .foregroundStyle(modeTint)
+                    }
+                    .buttonStyle(.plain)
+
+                    if !model.omniboxText.isEmpty {
+                        Button { model.omniboxText = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } else {
+                    Button { model.toggleBookmarkForActiveTab() } label: {
+                        Image(systemName: model.isBookmarked(model.activeTab?.url) ? "star.fill" : "star")
+                            .font(.system(size: 14))
+                            .foregroundStyle(model.isBookmarked(model.activeTab?.url) ? modeTint : .secondary)
                     }
                     .buttonStyle(.plain)
                 }
-
-                // Inline quick actions
-                Button {
-                    model.activeSheet = .readerOptions
-                } label: {
-                    Image(systemName: "doc.plaintext")
-                        .foregroundStyle(model.activeTab?.readerModeEnabled == true ? modeTint : .secondary)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    model.activeSheet = .translate
-                } label: {
-                    Image(systemName: "character.bubble")
-                        .foregroundStyle(model.activeTab?.isTranslated == true ? modeTint : .secondary)
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    model.toggleBookmarkForActiveTab()
-                } label: {
-                    Image(systemName: model.isBookmarked(model.activeTab?.url) ? "star.fill" : "star")
-                        .foregroundStyle(model.isBookmarked(model.activeTab?.url) ? modeTint : .secondary)
-                }
-                .buttonStyle(.plain)
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(ThemePalette.omniboxBackground(for: mode, colorScheme: colorScheme), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.vertical, 7)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Color.primary.opacity(isOmniboxFocused ? 0.25 : 0.08), lineWidth: 1))
+            .contextMenu {
+                Button {
+                    _ = model.pasteAndGo()
+                } label: {
+                    Label("Paste and Go", systemImage: "doc.on.clipboard")
+                }
+                if let urlString = model.activeTab?.url?.absoluteString {
+                    Button {
+                        UIPasteboard.general.string = urlString
+                        model.showToast("URL copied")
+                    } label: {
+                        Label("Copy URL", systemImage: "doc.on.doc")
+                    }
+                }
+            }
 
-            // Right utility actions
+            // Streamlined right actions
             HStack(spacing: 12) {
+                Button {
+                    model.activeSheet = .sendTab
+                } label: {
+                    Image(systemName: "paperplane")
+                }
+
                 Button {
                     model.toggleSplitView()
                 } label: {
@@ -211,21 +266,10 @@ struct IPadBrowserShell: View {
                 }
 
                 Button {
-                    model.activeSheet = .commandPalette
+                    model.activeTab?.captureSnapshot()
+                    model.activeSheet = .tabSwitcher
                 } label: {
-                    Image(systemName: "magnifyingglass")
-                }
-
-                Button {
-                    model.activeSheet = .bookmarksHistory
-                } label: {
-                    Image(systemName: "book")
-                }
-
-                Button {
-                    model.activeSheet = .downloads
-                } label: {
-                    Image(systemName: "arrow.down.circle")
+                    Image(systemName: "square.grid.2x2")
                 }
 
                 Button {
@@ -233,17 +277,12 @@ struct IPadBrowserShell: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
-
-                Button {
-                    model.activeSheet = .settings
-                } label: {
-                    Image(systemName: "gearshape")
-                }
             }
+            .font(.system(size: 16, weight: .medium))
             .buttonStyle(.plain)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
         .background(chromeBg)
     }
 
@@ -255,19 +294,21 @@ struct IPadBrowserShell: View {
                 ForEach(model.workspaceTabs) { tab in
                     let isActive = tab.id == model.activeTabID
                     HStack(spacing: 6) {
-                        Image(systemName: tab.mode.sfSymbol)
-                            .font(.caption2)
-                            .foregroundStyle(ThemePalette.modeTint(for: tab.mode, accent: settings.accentColor))
+                        FaviconView(
+                            url: tab.url,
+                            explicitImage: tab.faviconImage,
+                            fallbackSymbol: tab.mode.sfSymbol,
+                            size: 14,
+                            allowThirdPartyFallback: tab.mode != .parrotMax
+                        )
                         Text(tab.title)
                             .font(.caption.weight(isActive ? .semibold : .regular))
                             .lineLimit(1)
-                            .frame(maxWidth: 140, alignment: .leading)
+                            .frame(maxWidth: 148, alignment: .leading)
                         if !tab.isPinned {
-                            Button {
-                                model.closeTab(tab)
-                            } label: {
+                            Button { model.closeTab(tab) } label: {
                                 Image(systemName: "xmark")
-                                    .font(.caption2)
+                                    .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.plain)
@@ -276,8 +317,8 @@ struct IPadBrowserShell: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
                     .background(
-                        isActive ? modeTint.opacity(0.2) : Color.primary.opacity(0.06),
-                        in: RoundedRectangle(cornerRadius: 8)
+                        isActive ? modeTint.opacity(0.18) : Color.primary.opacity(0.05),
+                        in: RoundedRectangle(cornerRadius: 9)
                     )
                     .onTapGesture {
                         model.selectTab(tab)
@@ -288,8 +329,9 @@ struct IPadBrowserShell: View {
                     _ = model.createTab(mode: model.activeMode, url: nil, select: true)
                 } label: {
                     Image(systemName: "plus")
+                        .font(.caption.weight(.semibold))
                         .padding(6)
-                        .background(Color.primary.opacity(0.08), in: Circle())
+                        .background(Color.primary.opacity(0.07), in: Circle())
                 }
                 .buttonStyle(.plain)
             }
@@ -304,14 +346,30 @@ struct IPadBrowserShell: View {
 
     private func verticalSidebar(modeTint: Color, chromeBg: Color) -> some View {
         VStack(spacing: 0) {
-            // Workspaces strip
+            HStack(spacing: 8) {
+                Image("ParrotLogo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 22, height: 22)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                Text("ParrotWeb")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Button { model.activeSheet = .commandPalette } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(model.workspaces) { ws in
                         let isSelected = ws.id == model.activeWorkspaceID
-                        Button {
-                            model.switchWorkspace(ws)
-                        } label: {
+                        Button { model.switchWorkspace(ws) } label: {
                             HStack(spacing: 4) {
                                 Image(systemName: ws.sfSymbol)
                                 Text(ws.name)
@@ -320,7 +378,7 @@ struct IPadBrowserShell: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(
-                                isSelected ? Color(hex: ws.accentHex).opacity(0.22) : Color.primary.opacity(0.06),
+                                isSelected ? Color(hex: ws.accentHex).opacity(0.2) : Color.primary.opacity(0.06),
                                 in: Capsule()
                             )
                             .foregroundStyle(isSelected ? Color(hex: ws.accentHex) : .primary)
@@ -329,27 +387,31 @@ struct IPadBrowserShell: View {
                     }
                 }
                 .padding(.horizontal, 10)
-                .padding(.vertical, 8)
+                .padding(.bottom, 8)
             }
 
             Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 5) {
                     let pinned = model.workspaceTabs.filter { $0.isPinned }
                     if !pinned.isEmpty {
                         Text("Pinned")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
-                            .padding(.horizontal, 10)
-                            .padding(.top, 6)
+                            .padding(.horizontal, 12)
+                            .padding(.top, 8)
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 6)], spacing: 6) {
                             ForEach(pinned) { tab in
-                                Button {
-                                    model.selectTab(tab)
-                                } label: {
-                                    VStack(spacing: 4) {
-                                        Image(systemName: tab.mode.sfSymbol)
+                                Button { model.selectTab(tab) } label: {
+                                    VStack(spacing: 5) {
+                                        FaviconView(
+                                            url: tab.url,
+                                            explicitImage: tab.faviconImage,
+                                            fallbackSymbol: tab.mode.sfSymbol,
+                                            size: 18,
+                                            allowThirdPartyFallback: tab.mode != .parrotMax
+                                        )
                                         Text(tab.title)
                                             .font(.caption2)
                                             .lineLimit(1)
@@ -357,8 +419,8 @@ struct IPadBrowserShell: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(8)
                                     .background(
-                                        tab.id == model.activeTabID ? modeTint.opacity(0.2) : Color.primary.opacity(0.06),
-                                        in: RoundedRectangle(cornerRadius: 8)
+                                        tab.id == model.activeTabID ? modeTint.opacity(0.2) : Color.primary.opacity(0.05),
+                                        in: RoundedRectangle(cornerRadius: 10)
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -374,7 +436,7 @@ struct IPadBrowserShell: View {
                     Text("Tabs")
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 12)
                         .padding(.top, 8)
 
                     ForEach(model.workspaceTabs.filter { !$0.isPinned }) { tab in
@@ -388,23 +450,21 @@ struct IPadBrowserShell: View {
 
             HStack(spacing: 8) {
                 Button {
-                    _ = model.createTab(mode: .normal, url: nil, select: true)
+                    _ = model.createTab(mode: model.activeMode, url: nil, select: true)
                 } label: {
                     Label("New Tab", systemImage: "plus")
                         .font(.caption.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(modeTint.opacity(0.18), in: RoundedRectangle(cornerRadius: 8))
+                        .background(modeTint.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
                         .foregroundStyle(modeTint)
                 }
                 .buttonStyle(.plain)
 
-                Button {
-                    model.activeSheet = .tabSwitcher
-                } label: {
-                    Image(systemName: "square.grid.2x2")
+                Button { model.activeSheet = .settings } label: {
+                    Image(systemName: "gearshape")
                         .padding(8)
-                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 9))
                 }
                 .buttonStyle(.plain)
             }
@@ -415,10 +475,14 @@ struct IPadBrowserShell: View {
 
     private func sidebarTabRow(tab: BrowserTab, modeTint: Color) -> some View {
         let isActive = tab.id == model.activeTabID
-        return HStack(spacing: 8) {
-            Image(systemName: tab.mode.sfSymbol)
-                .font(.caption)
-                .foregroundStyle(ThemePalette.modeTint(for: tab.mode, accent: settings.accentColor))
+        return HStack(spacing: 9) {
+            FaviconView(
+                url: tab.url,
+                explicitImage: tab.faviconImage,
+                fallbackSymbol: tab.mode.sfSymbol,
+                size: 16,
+                allowThirdPartyFallback: tab.mode != .parrotMax
+            )
             VStack(alignment: .leading, spacing: 1) {
                 Text(tab.title)
                     .font(.subheadline.weight(isActive ? .semibold : .regular))
@@ -431,11 +495,9 @@ struct IPadBrowserShell: View {
                 }
             }
             Spacer()
-            Button {
-                model.closeTab(tab)
-            } label: {
+            Button { model.closeTab(tab) } label: {
                 Image(systemName: "xmark")
-                    .font(.caption2)
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
@@ -443,16 +505,20 @@ struct IPadBrowserShell: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(
-            isActive ? modeTint.opacity(0.18) : Color.clear,
-            in: RoundedRectangle(cornerRadius: 8)
+            isActive ? modeTint.opacity(0.16) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 9)
         )
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 8)
         .contentShape(Rectangle())
         .onTapGesture {
             model.selectTab(tab)
         }
         .contextMenu {
             Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") { model.togglePin(tab) }
+            Button("Send Tab to Device") {
+                model.selectTab(tab)
+                model.activeSheet = .sendTab
+            }
             Button("Open in Split View") {
                 model.splitSecondaryTabID = tab.id
                 model.isSplitViewActive = true
@@ -476,10 +542,10 @@ struct IPadBrowserShell: View {
                         .frame(width: leftWidth)
 
                     ZStack {
-                        Rectangle().fill(Color.primary.opacity(0.08))
+                        Rectangle().fill(Color.primary.opacity(0.06))
                         Capsule()
                             .fill(modeTint.opacity(0.7))
-                            .frame(width: 4, height: 42)
+                            .frame(width: 4, height: 40)
                     }
                     .frame(width: dividerWidth)
                     .gesture(

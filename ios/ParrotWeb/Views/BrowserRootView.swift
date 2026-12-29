@@ -5,12 +5,19 @@ import WebKit
 struct BrowserRootView: View {
     @ObservedObject var model: BrowserModel
     @ObservedObject var settings: BrowserSettings
+    @ObservedObject private var sendTabService: SendTabService
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var jsPromptInput: String = ""
 
+    init(model: BrowserModel, settings: BrowserSettings) {
+        self.model = model
+        self.settings = settings
+        self.sendTabService = model.sendTabService
+    }
+
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             Group {
                 if horizontalSizeClass == .regular {
                     IPadBrowserShell(model: model, settings: settings)
@@ -19,18 +26,70 @@ struct BrowserRootView: View {
                 }
             }
 
-            if let toast = model.toastMessage {
-                Text(toast)
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 16)
+            // Incoming Send Tab banner
+            VStack {
+                if let incoming = sendTabService.incomingTab {
+                    HStack(spacing: 12) {
+                        Image(systemName: "paperplane.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(settings.accentColor)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Tab from \(incoming.senderName)")
+                                .font(.caption.weight(.semibold))
+                            Text(incoming.title.isEmpty ? incoming.url.absoluteString : incoming.title)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        Button("Open") {
+                            _ = model.createTab(mode: model.activeMode, url: incoming.url, select: true)
+                            sendTabService.incomingTab = nil
+                        }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+
+                        Button {
+                            sendTabService.incomingTab = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-                    .padding(.bottom, horizontalSizeClass == .regular ? 24 : 84)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.15), radius: 12, y: 4)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .frame(maxWidth: 460)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+                Spacer()
+            }
+
+            // Bottom Toast
+            VStack {
+                Spacer()
+                if let toast = model.toastMessage {
+                    Text(toast)
+                        .font(.subheadline.weight(.medium))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                        .padding(.bottom, horizontalSizeClass == .regular ? 24 : 84)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
             }
         }
+        .statusBarHidden(model.isFullscreenChromeHidden)
         .animation(settings.reducedMotion ? nil : .easeInOut(duration: 0.2), value: model.toastMessage)
+        .animation(settings.reducedMotion ? nil : .spring(response: 0.32, dampingFraction: 0.85), value: sendTabService.incomingTab)
         .sheet(item: $model.activeSheet) { sheet in
             sheetContent(for: sheet)
                 .environment(\.layoutDirection, settings.layoutDirection)
@@ -125,7 +184,9 @@ struct BrowserRootView: View {
         case .qrScanner:
             QRCodeScannerSheet { scanned in
                 model.activeSheet = nil
-                model.submitOmnibox(scanned)
+                if !model.handlePairingQR(scanned) {
+                    model.submitOmnibox(scanned)
+                }
             }
         case .translate:
             TranslateSheet(model: model)
@@ -148,6 +209,8 @@ struct BrowserRootView: View {
             }
         case .pageMenu:
             PageToolsMenuSheet(model: model, settings: settings)
+        case .sendTab:
+            SendTabSheet(model: model, service: model.sendTabService)
         case .oauthPopup(let url):
             OAuthPopupSheet(url: url, dataStore: model.dataStore(for: model.activeMode))
         }

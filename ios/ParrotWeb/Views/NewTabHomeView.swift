@@ -14,36 +14,42 @@ struct NewTabHomeView: View {
         let modeTint = ThemePalette.modeTint(for: tab.mode, accent: settings.accentColor)
 
         ZStack {
-            LinearGradient(
-                colors: backgroundColors(for: tab.mode),
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+            wallpaperBackground
 
             ScrollView {
-                VStack(spacing: 26) {
+                VStack(spacing: 24) {
                     VStack(spacing: 10) {
-                        Image(systemName: tab.mode == .normal ? "safari" : tab.mode.sfSymbol)
-                            .font(.system(size: 44, weight: .light))
-                            .foregroundStyle(modeTint)
+                        if tab.mode == .normal {
+                            Image("ParrotLogo")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 64, height: 64)
+                                .clipShape(RoundedRectangle(cornerRadius: 16))
+                                .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+                        } else {
+                            Image(systemName: tab.mode.sfSymbol)
+                                .font(.system(size: 44, weight: .light))
+                                .foregroundStyle(modeTint)
+                        }
 
                         Text(tab.mode == .normal ? "ParrotWeb" : tab.mode.title)
-                            .font(.largeTitle.weight(.bold))
+                            .font(.title.weight(.bold))
                             .foregroundStyle(.white)
 
-                        Text(tab.mode.subtitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.75))
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
+                        if tab.mode != .normal {
+                            Text(tab.mode.subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.78))
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                        }
                     }
-                    .padding(.top, 36)
+                    .padding(.top, 38)
 
-                    // Search / URL input card
+                    // Search / URL bar with Paste & Go and QR Scanner
                     HStack(spacing: 10) {
                         Image(systemName: "magnifyingglass")
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(.white.opacity(0.75))
 
                         TextField("Search or enter URL", text: $searchText)
                             .foregroundStyle(.white)
@@ -53,9 +59,15 @@ struct NewTabHomeView: View {
                             .keyboardType(.URL)
                             .submitLabel(.go)
                             .environment(\.layoutDirection, .leftToRight)
-                            .onSubmit {
-                                openQuery(searchText)
-                            }
+                            .onSubmit { openQuery(searchText) }
+
+                        Button {
+                            _ = model.pasteAndGo()
+                        } label: {
+                            Image(systemName: "doc.on.clipboard")
+                                .foregroundStyle(.white.opacity(0.85))
+                        }
+                        .buttonStyle(.plain)
 
                         Button {
                             model.activeSheet = .qrScanner
@@ -67,17 +79,17 @@ struct NewTabHomeView: View {
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 13)
-                    .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
-                    .frame(maxWidth: 560)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 15))
+                    .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
+                    .frame(maxWidth: 540)
                     .padding(.horizontal, 20)
 
-                    // Quick Dial grid
+                    // Quick Dial grid with real favicons
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text("Quick Dial")
-                                .font(.headline)
-                                .foregroundStyle(.white)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.9))
                             Spacer()
                             Button {
                                 showingAddShortcut = true
@@ -89,17 +101,23 @@ struct NewTabHomeView: View {
                             .buttonStyle(.plain)
                         }
 
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 14)], spacing: 14) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 12)], spacing: 12) {
                             ForEach(settings.quickDials) { item in
                                 Button {
                                     openQuery(item.urlString)
                                 } label: {
                                     VStack(spacing: 8) {
-                                        Image(systemName: item.sfSymbol)
-                                            .font(.title3)
-                                            .foregroundStyle(modeTint)
-                                            .frame(width: 44, height: 44)
-                                            .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 12)
+                                                .fill(Color.white.opacity(0.14))
+                                                .frame(width: 44, height: 44)
+                                            FaviconView(
+                                                url: URL(string: item.urlString),
+                                                fallbackSymbol: item.sfSymbol,
+                                                size: 24,
+                                                allowThirdPartyFallback: tab.mode != .parrotMax
+                                            )
+                                        }
                                         Text(item.title)
                                             .font(.caption.weight(.medium))
                                             .foregroundStyle(.white)
@@ -107,7 +125,8 @@ struct NewTabHomeView: View {
                                     }
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
-                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+                                    .background(Color.black.opacity(0.2), in: RoundedRectangle(cornerRadius: 14))
+                                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75))
                                 }
                                 .buttonStyle(.plain)
                                 .contextMenu {
@@ -118,13 +137,13 @@ struct NewTabHomeView: View {
                             }
                         }
                     }
-                    .frame(maxWidth: 640)
+                    .frame(maxWidth: 620)
                     .padding(.horizontal, 20)
 
                     if tab.mode == .parrotMax {
                         HStack(spacing: 12) {
                             Image(systemName: "shield.lefthalf.filled")
-                                .font(.title2)
+                                .font(.title3)
                                 .foregroundStyle(modeTint)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Parrot Mode Active")
@@ -136,8 +155,8 @@ struct NewTabHomeView: View {
                             }
                         }
                         .padding(14)
-                        .background(modeTint.opacity(0.16), in: RoundedRectangle(cornerRadius: 14))
-                        .frame(maxWidth: 640)
+                        .background(modeTint.opacity(0.18), in: RoundedRectangle(cornerRadius: 14))
+                        .frame(maxWidth: 620)
                         .padding(.horizontal, 20)
                     }
                 }
@@ -162,6 +181,30 @@ struct NewTabHomeView: View {
                 newShortcutTitle = ""
                 newShortcutURL = ""
             }
+        }
+    }
+
+    @ViewBuilder
+    private var wallpaperBackground: some View {
+        if tab.mode == .normal, let customImage = settings.loadCustomWallpaperImage() {
+            GeometryReader { geo in
+                Image(uiImage: customImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipped()
+                    .blur(radius: settings.wallpaperBlurRadius)
+                    .overlay(Color.black.opacity(settings.wallpaperDimAmount))
+            }
+            .id(settings.customWallpaperVersion)
+            .ignoresSafeArea()
+        } else {
+            LinearGradient(
+                colors: backgroundColors(for: tab.mode),
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
         }
     }
 

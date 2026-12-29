@@ -232,4 +232,23 @@ enum PageScripts {
         })(\(qJSON), \(caseSensitive ? "true" : "false"));
         """
     }
+
+    static let extractFaviconURLJS = """
+    (function() {
+      var selectors = [
+        'link[rel="apple-touch-icon"]',
+        'link[rel="apple-touch-icon-precomposed"]',
+        'link[rel="icon"][sizes*="64"]',
+        'link[rel="icon"][sizes*="48"]',
+        'link[rel="icon"][sizes*="32"]',
+        'link[rel="icon"]',
+        'link[rel="shortcut icon"]'
+      ];
+      for (var i = 0; i < selectors.length; i++) {
+        var el = document.querySelector(selectors[i]);
+        if (el && el.href) return el.href;
+      }
+      return '';
+    })();
+    """
 }

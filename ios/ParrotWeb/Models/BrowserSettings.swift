@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 @MainActor
 final class BrowserSettings: ObservableObject {
@@ -77,6 +78,16 @@ final class BrowserSettings: ObservableObject {
     @Published var quickDials: [QuickDialItem] {
         didSet { saveCodable(quickDials, forKey: Keys.quickDials) }
     }
+    @Published var customWallpaperFilename: String? {
+        didSet { defaults.set(customWallpaperFilename, forKey: Keys.customWallpaperFilename) }
+    }
+    @Published var wallpaperDimAmount: Double {
+        didSet { defaults.set(wallpaperDimAmount, forKey: Keys.wallpaperDimAmount) }
+    }
+    @Published var wallpaperBlurRadius: Double {
+        didSet { defaults.set(wallpaperBlurRadius, forKey: Keys.wallpaperBlurRadius) }
+    }
+    @Published private(set) var customWallpaperVersion: Int = 0
 
     var isRTL: Bool {
         BrowserLanguage.isRTLCode(languageCode)
@@ -121,6 +132,46 @@ final class BrowserSettings: ObservableObject {
         self.highContrast = defaults.bool(forKey: Keys.highContrast)
         self.reducedMotion = defaults.bool(forKey: Keys.reducedMotion)
         self.quickDials = Self.loadCodable(from: defaults, key: Keys.quickDials) ?? QuickDialItem.defaults
+        self.customWallpaperFilename = defaults.string(forKey: Keys.customWallpaperFilename)
+        let storedDim = defaults.object(forKey: Keys.wallpaperDimAmount) as? Double
+        self.wallpaperDimAmount = storedDim ?? 0.35
+        self.wallpaperBlurRadius = defaults.double(forKey: Keys.wallpaperBlurRadius)
+    }
+
+    var customWallpaperURL: URL? {
+        guard let name = customWallpaperFilename, !name.isEmpty else { return nil }
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return appSupport.appendingPathComponent("ParrotWeb", isDirectory: true).appendingPathComponent(name)
+    }
+
+    func saveCustomWallpaperData(_ data: Data) {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let dir = appSupport.appendingPathComponent("ParrotWeb", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let filename = "custom-wallpaper.jpg"
+        let dest = dir.appendingPathComponent(filename)
+        if let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.86) {
+            try? jpeg.write(to: dest, options: [.atomic])
+        } else {
+            try? data.write(to: dest, options: [.atomic])
+        }
+        customWallpaperFilename = filename
+        customWallpaperVersion += 1
+    }
+
+    func loadCustomWallpaperImage() -> UIImage? {
+        guard let url = customWallpaperURL, let data = try? Data(contentsOf: url) else { return nil }
+        return UIImage(data: data)
+    }
+
+    func clearCustomWallpaper() {
+        if let url = customWallpaperURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        customWallpaperFilename = nil
+        customWallpaperVersion += 1
     }
 
     func isHostAllowlisted(_ host: String) -> Bool {
@@ -219,5 +270,8 @@ final class BrowserSettings: ObservableObject {
         static let highContrast = "pw.settings.highContrast"
         static let reducedMotion = "pw.settings.reducedMotion"
         static let quickDials = "pw.settings.quickDials"
+        static let customWallpaperFilename = "pw.settings.customWallpaperFilename"
+        static let wallpaperDimAmount = "pw.settings.wallpaperDimAmount"
+        static let wallpaperBlurRadius = "pw.settings.wallpaperBlurRadius"
     }
 }

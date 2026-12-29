@@ -210,4 +210,53 @@ final class ParrotWebTests: XCTestCase {
         XCTAssertEqual(pw2.count, 24)
         XCTAssertNotEqual(pw1, pw2)
     }
+
+    // MARK: - Send Tab, Paste & Go, and Wallpaper Settings
+
+    func testSendTabPairingURIAndHTTPParsing() throws {
+        let device = try XCTUnwrap(SendTabService.parsePairingURI(
+            "parrotweb-pair://192.168.1.25:45892?name=Windows%20PC&platform=Windows&token=secret99"
+        ))
+        XCTAssertEqual(device.host, "192.168.1.25")
+        XCTAssertEqual(device.port, 45892)
+        XCTAssertEqual(device.name, "Windows PC")
+        XCTAssertEqual(device.platform, "Windows")
+        XCTAssertEqual(device.token, "secret99")
+
+        XCTAssertNil(SendTabService.parsePairingURI("https://example.com"))
+
+        let httpRequest = "POST /send-tab HTTP/1.1\r\nHost: localhost\r\n\r\n{\"url\":\"https://apple.com\",\"title\":\"Apple\",\"senderName\":\"My PC\",\"senderPlatform\":\"Windows\"}"
+        let parsed = try XCTUnwrap(SendTabService.parseIncomingHTTPRequest(Data(httpRequest.utf8)))
+        XCTAssertEqual(parsed.url, "https://apple.com")
+        XCTAssertEqual(parsed.title, "Apple")
+        XCTAssertEqual(parsed.senderName, "My PC")
+
+        let unsafeRequest = "POST /send-tab HTTP/1.1\r\nHost: localhost\r\n\r\n{\"url\":\"javascript:alert(1)\",\"title\":\"Bad\",\"senderName\":\"PC\",\"senderPlatform\":\"Windows\"}"
+        XCTAssertNil(SendTabService.parseIncomingHTTPRequest(Data(unsafeRequest.utf8)))
+    }
+
+    @MainActor
+    func testPasteAndGoAndWallpaperSettings() {
+        let suiteName = "ParrotWebPasteGo.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ParrotWebPasteGo-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let settings = BrowserSettings(defaults: defaults)
+        settings.wallpaperDimAmount = 0.5
+        settings.wallpaperBlurRadius = 6.0
+        XCTAssertEqual(settings.wallpaperDimAmount, 0.5)
+        XCTAssertEqual(settings.wallpaperBlurRadius, 6.0)
+
+        let model = BrowserModel(
+            settings: settings,
+            persistence: PersistenceStore(baseDirectory: tempDir)
+        )
+        XCTAssertTrue(model.pasteAndGo(from: "apple.com"))
+        XCTAssertEqual(model.activeTab?.url?.absoluteString, "https://apple.com")
+        XCTAssertFalse(model.pasteAndGo(from: "   "))
+    }
 }

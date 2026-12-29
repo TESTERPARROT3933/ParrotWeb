@@ -141,9 +141,8 @@ struct BookmarksHistorySheet: View {
                                 dismiss()
                             }
                         } label: {
-                            HStack {
-                                Image(systemName: "bookmark.fill")
-                                    .foregroundStyle(.tint)
+                            HStack(spacing: 10) {
+                                FaviconView(url: URL(string: item.urlString), fallbackSymbol: "bookmark.fill", size: 18)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(item.title)
                                         .font(.subheadline.weight(.medium))
@@ -198,14 +197,17 @@ struct BookmarksHistorySheet: View {
                                         dismiss()
                                     }
                                 } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.title)
-                                            .font(.subheadline.weight(.medium))
-                                            .lineLimit(1)
-                                        Text(entry.urlString)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
+                                    HStack(spacing: 10) {
+                                        FaviconView(url: URL(string: entry.urlString), fallbackSymbol: "clock", size: 16)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(entry.title)
+                                                .font(.subheadline.weight(.medium))
+                                                .lineLimit(1)
+                                            Text(entry.urlString)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
                                     }
                                 }
                             }

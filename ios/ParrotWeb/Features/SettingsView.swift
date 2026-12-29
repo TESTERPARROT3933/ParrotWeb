@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 struct SettingsView: View {
@@ -6,6 +7,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var confirmClearData: Bool = false
+    @State private var selectedPhotoItem: PhotosPickerItem?
 
     var body: some View {
         NavigationStack {
@@ -48,6 +50,27 @@ struct SettingsView: View {
                     Picker("New Tab Wallpaper", selection: $settings.wallpaperPreset) {
                         ForEach(WallpaperPreset.allCases) { wp in
                             Text(wp.title).tag(wp)
+                        }
+                    }
+
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        Label(
+                            settings.customWallpaperFilename == nil ? "Choose Custom Photo Wallpaper" : "Change Custom Photo Wallpaper",
+                            systemImage: "photo.on.rectangle"
+                        )
+                    }
+
+                    if settings.customWallpaperFilename != nil {
+                        VStack(alignment: .leading) {
+                            Text("Wallpaper Dim: \(Int(settings.wallpaperDimAmount * 100))%")
+                            Slider(value: $settings.wallpaperDimAmount, in: 0.0...0.75, step: 0.05)
+                        }
+                        VStack(alignment: .leading) {
+                            Text("Wallpaper Blur: \(Int(settings.wallpaperBlurRadius))")
+                            Slider(value: $settings.wallpaperBlurRadius, in: 0.0...20.0, step: 1.0)
+                        }
+                        Button("Remove Custom Photo Wallpaper", role: .destructive) {
+                            settings.clearCustomWallpaper()
                         }
                     }
 
@@ -134,6 +157,15 @@ struct SettingsView: View {
                     Task { await model.clearWebsiteData(includeHistory: true) }
                 }
                 Button("Cancel", role: .cancel) {}
+            }
+            .onChange(of: selectedPhotoItem) { _, newItem in
+                guard let newItem else { return }
+                Task {
+                    if let data = try? await newItem.loadTransferable(type: Data.self) {
+                        settings.saveCustomWallpaperData(data)
+                        model.showToast("Custom wallpaper applied")
+                    }
+                }
             }
         }
     }

@@ -1,14 +1,53 @@
 import SwiftUI
+import UIKit
 import WebKit
 
 struct WebViewRepresentable: UIViewRepresentable {
-    @ObservedObject var tab: BrowserTab
+    let tab: BrowserTab
 
-    func makeUIView(context: Context) -> WKWebView {
-        tab.webView
+    func makeUIView(context: Context) -> WebViewHostContainer {
+        let container = WebViewHostContainer()
+        container.attach(webView: tab.webView)
+        return container
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WebViewHostContainer, context: Context) {
+        uiView.attach(webView: tab.webView)
+    }
+}
+
+final class WebViewHostContainer: UIView {
+    private weak var currentWebView: WKWebView?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .systemBackground
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func attach(webView: WKWebView) {
+        if currentWebView === webView && webView.superview === self {
+            return
+        }
+        for subview in subviews where subview !== webView {
+            subview.removeFromSuperview()
+        }
+        if webView.superview !== self {
+            webView.removeFromSuperview()
+            webView.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(webView)
+            NSLayoutConstraint.activate([
+                webView.leadingAnchor.constraint(equalTo: leadingAnchor),
+                webView.trailingAnchor.constraint(equalTo: trailingAnchor),
+                webView.topAnchor.constraint(equalTo: topAnchor),
+                webView.bottomAnchor.constraint(equalTo: bottomAnchor)
+            ])
+        }
+        currentWebView = webView
+    }
 }
 
 struct WebPaneView: View {
@@ -21,8 +60,11 @@ struct WebPaneView: View {
         ZStack(alignment: .top) {
             if tab.url == nil {
                 NewTabHomeView(tab: tab, model: model, settings: settings)
+                    .id("newtab-\(tab.id.uuidString)")
             } else {
                 WebViewRepresentable(tab: tab)
+                    .id("web-\(tab.id.uuidString)")
+                    .ignoresSafeArea(.container, edges: model.isFullscreenChromeHidden ? [.top, .bottom] : [])
             }
 
             if isPrimary && model.isFindBarVisible && tab.url != nil {

@@ -32,6 +32,9 @@
 		A20000230000000000000001 /* QRCodeToolsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000230000000000000001 /* QRCodeToolsView.swift */; };
 		A20000240000000000000001 /* PageToolsSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000240000000000000001 /* PageToolsSheets.swift */; };
 		A20000250000000000000001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000250000000000000001 /* SettingsView.swift */; };
+		A20000270000000000000001 /* FaviconService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000270000000000000001 /* FaviconService.swift */; };
+		A20000280000000000000001 /* SendTabService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000280000000000000001 /* SendTabService.swift */; };
+		A20000290000000000000001 /* SendTabSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000290000000000000001 /* SendTabSheet.swift */; };
 		A20000260000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A30000260000000000000001 /* Assets.xcassets */; };
 		B20000010000000000000001 /* ParrotWebTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000010000000000000001 /* ParrotWebTests.swift */; };
 /* End PBXBuildFile section */
@@ -73,6 +76,9 @@
 		A30000230000000000000001 /* QRCodeToolsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCodeToolsView.swift; sourceTree = "<group>"; };
 		A30000240000000000000001 /* PageToolsSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageToolsSheets.swift; sourceTree = "<group>"; };
 		A30000250000000000000001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A30000270000000000000001 /* FaviconService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaviconService.swift; sourceTree = "<group>"; };
+		A30000280000000000000001 /* SendTabService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendTabService.swift; sourceTree = "<group>"; };
+		A30000290000000000000001 /* SendTabSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendTabSheet.swift; sourceTree = "<group>"; };
 		A30000260000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B30000000000000000000001 /* ParrotWebTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ParrotWebTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B30000010000000000000001 /* ParrotWebTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParrotWebTests.swift; sourceTree = "<group>"; };
@@ -155,6 +161,8 @@
 				A30000100000000000000001 /* DownloadManager.swift */,
 				A30000110000000000000001 /* BrowserTab.swift */,
 				A30000120000000000000001 /* BrowserModel.swift */,
+				A30000270000000000000001 /* FaviconService.swift */,
+				A30000280000000000000001 /* SendTabService.swift */,
 			);
 			path = Engine;
 			sourceTree = "<group>";
@@ -182,6 +190,7 @@
 				A30000230000000000000001 /* QRCodeToolsView.swift */,
 				A30000240000000000000001 /* PageToolsSheets.swift */,
 				A30000250000000000000001 /* SettingsView.swift */,
+				A30000290000000000000001 /* SendTabSheet.swift */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -337,6 +346,9 @@
 				A20000230000000000000001 /* QRCodeToolsView.swift in Sources */,
 				A20000240000000000000001 /* PageToolsSheets.swift in Sources */,
 				A20000250000000000000001 /* SettingsView.swift in Sources */,
+				A20000270000000000000001 /* FaviconService.swift in Sources */,
+				A20000280000000000000001 /* SendTabService.swift in Sources */,
+				A20000290000000000000001 /* SendTabSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -409,6 +421,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = ParrotWeb;
 				INFOPLIST_KEY_NSCameraUsageDescription = "ParrotWeb uses the camera to scan QR codes and support website video calls.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "ParrotWeb uses Face ID to protect your encrypted Password Vault.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ParrotWeb uses your local Wi-Fi network to discover nearby ParrotWeb PC and iOS devices for Send Tab.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "ParrotWeb shares your location only with websites you explicitly permit.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "ParrotWeb uses the microphone only for websites you explicitly permit.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "ParrotWeb saves downloaded images and QR codes to your Photo Library when requested.";
@@ -443,6 +456,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = ParrotWeb;
 				INFOPLIST_KEY_NSCameraUsageDescription = "ParrotWeb uses the camera to scan QR codes and support website video calls.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "ParrotWeb uses Face ID to protect your encrypted Password Vault.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ParrotWeb uses your local Wi-Fi network to discover nearby ParrotWeb PC and iOS devices for Send Tab.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "ParrotWeb shares your location only with websites you explicitly permit.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "ParrotWeb uses the microphone only for websites you explicitly permit.";
 				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "ParrotWeb saves downloaded images and QR codes to your Photo Library when requested.";

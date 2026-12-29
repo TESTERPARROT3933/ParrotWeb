@@ -234,6 +234,17 @@ struct CommandPaletteSheet: View {
 
                 Section("Quick Actions") {
                     Button {
+                        _ = model.pasteAndGo()
+                        dismiss()
+                    } label: {
+                        Label("Paste and Go", systemImage: "doc.on.clipboard")
+                    }
+                    Button {
+                        model.activeSheet = .sendTab
+                    } label: {
+                        Label("Send Tab to Device", systemImage: "paperplane")
+                    }
+                    Button {
                         _ = model.createTab(mode: .parrotMax, url: nil, select: true)
                         dismiss()
                     } label: {
@@ -340,9 +351,25 @@ struct PageToolsMenuSheet: View {
                         } label: {
                             Label("Find in Page", systemImage: "magnifyingglass")
                         }
+
+                        Toggle(isOn: $model.isFullscreenChromeHidden) {
+                            Label("Fullscreen Reading", systemImage: "arrow.up.left.and.arrow.down.right")
+                        }
                     }
 
                     Section("Actions & Export") {
+                        Button {
+                            _ = model.pasteAndGo()
+                            dismiss()
+                        } label: {
+                            Label("Paste and Go", systemImage: "doc.on.clipboard")
+                        }
+
+                        Button {
+                            model.activeSheet = .sendTab
+                        } label: {
+                            Label("Send Tab to Device", systemImage: "paperplane")
+                        }
                         Button {
                             model.toggleBookmarkForActiveTab()
                             dismiss()

@@ -1,0 +1,424 @@
+import Foundation
+import Network
+import UIKit
+
+struct DiscoveredDevice: Identifiable, Codable, Equatable, Hashable {
+    var id: String
+    var name: String
+    var platform: String
+    var host: String
+    var port: Int
+    var token: String
+    var lastSeen: Date = Date()
+
+    var sfSymbol: String {
+        let lower = platform.lowercased()
+        if lower.contains("ipad") { return "ipad" }
+        if lower.contains("iphone") || lower.contains("ios") { return "iphone" }
+        if lower.contains("mac") { return "laptopcomputer" }
+        return "desktopcomputer"
+    }
+}
+
+struct SendTabPayload: Codable, Equatable {
+    var url: String
+    var title: String
+    var senderName: String
+    var senderPlatform: String
+    var token: String?
+}
+
+struct IncomingTabEvent: Identifiable, Equatable {
+    let id = UUID()
+    let url: URL
+    let title: String
+    let senderName: String
+    let receivedAt: Date = Date()
+}
+
+struct SendTabBeacon: Codable, Equatable {
+    var type: String
+    var deviceId: String
+    var name: String
+    var platform: String
+    var port: Int
+    var token: String
+}
+
+@MainActor
+final class SendTabService: ObservableObject {
+    static let bonjourServiceType = "_parrotweb-tab._tcp"
+    static let discoveryUDPPort: UInt16 = 45891
+
+    @Published private(set) var discoveredDevices: [DiscoveredDevice] = []
+    @Published var manualDevices: [DiscoveredDevice] = []
+    @Published var incomingTab: IncomingTabEvent?
+    @Published private(set) var listeningPort: UInt16 = 0
+    @Published private(set) var isRunning: Bool = false
+
+    let deviceId: String
+    let deviceName: String
+    let devicePlatform: String
+    let pairingToken: String
+
+    private var httpListener: NWListener?
+    private var udpListener: NWListener?
+    private var bonjourBrowser: NWBrowser?
+    private var beaconTimer: Timer?
+    private let queue = DispatchQueue(label: "com.parrotweb.sendtab.network", qos: .utility)
+
+    var allDevices: [DiscoveredDevice] {
+        var map: [String: DiscoveredDevice] = [:]
+        for d in manualDevices { map[d.id] = d }
+        for d in discoveredDevices { map[d.id] = d }
+        return map.values.sorted { $0.lastSeen > $1.lastSeen }
+    }
+
+    init() {
+        let defaults = UserDefaults.standard
+        if let savedId = defaults.string(forKey: "pw.sendtab.deviceId") {
+            self.deviceId = savedId
+        } else {
+            let newId = UUID().uuidString
+            defaults.set(newId, forKey: "pw.sendtab.deviceId")
+            self.deviceId = newId
+        }
+
+        if let savedToken = defaults.string(forKey: "pw.sendtab.token") {
+            self.pairingToken = savedToken
+        } else {
+            let newToken = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16))
+            defaults.set(newToken, forKey: "pw.sendtab.token")
+            self.pairingToken = newToken
+        }
+
+        self.deviceName = UIDevice.current.name
+        self.devicePlatform = UIDevice.current.userInterfaceIdiom == .pad ? "iPadOS" : "iOS"
+
+        if let data = defaults.data(forKey: "pw.sendtab.manualDevices"),
+           let saved = try? JSONDecoder().decode([DiscoveredDevice].self, from: data) {
+            self.manualDevices = saved
+        }
+    }
+
+    func start() {
+        guard !isRunning else { return }
+        isRunning = true
+        startHTTPListener()
+        startUDPListener()
+        startBonjourBrowser()
+        startBeaconBroadcast()
+    }
+
+    func stop() {
+        isRunning = false
+        beaconTimer?.invalidate()
+        beaconTimer = nil
+        httpListener?.cancel()
+        httpListener = nil
+        udpListener?.cancel()
+        udpListener = nil
+        bonjourBrowser?.cancel()
+        bonjourBrowser = nil
+    }
+
+    func addManualDevice(host: String, port: Int, name: String, token: String = "") {
+        let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedHost.isEmpty, port > 0 && port <= 65535 else { return }
+        let device = DiscoveredDevice(
+            id: "manual-\(trimmedHost):\(port)",
+            name: name.isEmpty ? trimmedHost : name,
+            platform: "PC",
+            host: trimmedHost,
+            port: port,
+            token: token
+        )
+        manualDevices.removeAll { $0.id == device.id }
+        manualDevices.insert(device, at: 0)
+        if let data = try? JSONEncoder().encode(manualDevices) {
+            UserDefaults.standard.set(data, forKey: "pw.sendtab.manualDevices")
+        }
+    }
+
+    func removeManualDevice(id: String) {
+        manualDevices.removeAll { $0.id == id }
+        if let data = try? JSONEncoder().encode(manualDevices) {
+            UserDefaults.standard.set(data, forKey: "pw.sendtab.manualDevices")
+        }
+    }
+
+    func sendTab(url: URL, title: String, to device: DiscoveredDevice) async -> Bool {
+        guard let endpoint = URL(string: "http://\(device.host):\(device.port)/send-tab") else {
+            return false
+        }
+        let payload = SendTabPayload(
+            url: url.absoluteString,
+            title: title.isEmpty ? (url.host ?? url.absoluteString) : title,
+            senderName: deviceName,
+            senderPlatform: devicePlatform,
+            token: device.token.isEmpty ? nil : device.token
+        )
+        guard let body = try? JSONEncoder().encode(payload) else { return false }
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !device.token.isEmpty {
+            request.setValue(device.token, forHTTPHeaderField: "X-Parrot-Token")
+        }
+        request.httpBody = body
+        request.timeoutInterval = 8
+
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+                return true
+            }
+            return false
+        } catch {
+            return false
+        }
+    }
+
+    nonisolated static func parsePairingURI(_ raw: String) -> DiscoveredDevice? {
+        guard let components = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              components.scheme?.lowercased() == "parrotweb-pair",
+              let host = components.host, !host.isEmpty,
+              let port = components.port, port > 0 else {
+            return nil
+        }
+        let items = components.queryItems ?? []
+        let name = items.first(where: { $0.name == "name" })?.value ?? host
+        let token = items.first(where: { $0.name == "token" })?.value ?? ""
+        let platform = items.first(where: { $0.name == "platform" })?.value ?? "PC"
+        return DiscoveredDevice(
+            id: "pair-\(host):\(port)",
+            name: name,
+            platform: platform,
+            host: host,
+            port: port,
+            token: token
+        )
+    }
+
+    nonisolated static func parseIncomingHTTPRequest(_ data: Data) -> SendTabPayload? {
+        guard let raw = String(data: data, encoding: .utf8),
+              let range = raw.range(of: "\r\n\r\n") else {
+            return nil
+        }
+        let bodyString = String(raw[range.upperBound...])
+        guard let bodyData = bodyString.data(using: .utf8),
+              let payload = try? JSONDecoder().decode(SendTabPayload.self, from: bodyData),
+              let parsedURL = URL(string: payload.url),
+              let scheme = parsedURL.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return nil
+        }
+        return payload
+    }
+
+    // MARK: - Private Network Setup
+
+    private func startHTTPListener() {
+        do {
+            let params = NWParameters.tcp
+            params.includePeerToPeer = true
+            let listener = try NWListener(using: params)
+            listener.service = NWListener.Service(
+                name: deviceName,
+                type: Self.bonjourServiceType,
+                txtRecord: NWTXTRecord([
+                    "id": deviceId,
+                    "platform": devicePlatform,
+                    "token": pairingToken
+                ])
+            )
+            listener.stateUpdateHandler = { [weak self] state in
+                if case .ready = state, let port = listener.port?.rawValue {
+                    Task { @MainActor in
+                        self?.listeningPort = port
+                    }
+                }
+            }
+            listener.newConnectionHandler = { [weak self] connection in
+                self?.handleIncomingHTTPConnection(connection)
+            }
+            listener.start(queue: queue)
+            self.httpListener = listener
+        } catch {
+            // Network listener unavailable in restricted environment
+        }
+    }
+
+    private func handleIncomingHTTPConnection(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
+            defer { connection.cancel() }
+            guard let data,
+                  let payload = Self.parseIncomingHTTPRequest(data),
+                  let url = URL(string: payload.url) else {
+                let bad = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                connection.send(content: bad.data(using: .utf8), completion: .idempotent)
+                return
+            }
+
+            let ok = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}"
+            connection.send(content: ok.data(using: .utf8), completion: .idempotent)
+
+            Task { @MainActor in
+                self?.incomingTab = IncomingTabEvent(
+                    url: url,
+                    title: payload.title,
+                    senderName: payload.senderName
+                )
+            }
+        }
+    }
+
+    private func startUDPListener() {
+        do {
+            let params = NWParameters.udp
+            params.allowLocalEndpointReuse = true
+            guard let port = NWEndpoint.Port(rawValue: Self.discoveryUDPPort) else { return }
+            let listener = try NWListener(using: params, on: port)
+            listener.newConnectionHandler = { [weak self] connection in
+                connection.start(queue: self?.queue ?? .global())
+                connection.receiveMessage { data, _, _, _ in
+                    defer { connection.cancel() }
+                    guard let data,
+                          let beacon = try? JSONDecoder().decode(SendTabBeacon.self, from: data),
+                          beacon.type == "parrotweb-send-tab-beacon" else { return }
+
+                    var remoteHost: String?
+                    if case .hostPort(let host, _) = connection.endpoint {
+                        remoteHost = Self.cleanHostString("\(host)")
+                    }
+                    guard let host = remoteHost, !host.isEmpty else { return }
+                    Task { @MainActor in
+                        self?.recordDiscoveredBeacon(beacon, host: host)
+                    }
+                }
+            }
+            listener.start(queue: queue)
+            self.udpListener = listener
+        } catch {
+            // UDP discovery listener optional
+        }
+    }
+
+    private func startBonjourBrowser() {
+        let params = NWParameters()
+        params.includePeerToPeer = true
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: Self.bonjourServiceType, domain: nil), using: params)
+        browser.browseResultsChangedHandler = { [weak self] results, _ in
+            for result in results {
+                if case .service(let name, _, _, _) = result.endpoint {
+                    var id = name
+                    var platform = "Device"
+                    var token = ""
+                    if case .bonjour(let record) = result.metadata {
+                        id = record["id"] ?? name
+                        platform = record["platform"] ?? "Device"
+                        token = record["token"] ?? ""
+                    }
+                    self?.resolveBonjourEndpoint(result.endpoint, id: id, name: name, platform: platform, token: token)
+                }
+            }
+        }
+        browser.start(queue: queue)
+        self.bonjourBrowser = browser
+    }
+
+    private func resolveBonjourEndpoint(_ endpoint: NWEndpoint, id: String, name: String, platform: String, token: String) {
+        guard id != deviceId else { return }
+        let conn = NWConnection(to: endpoint, using: .tcp)
+        conn.stateUpdateHandler = { [weak self] state in
+            if case .ready = state {
+                if let remote = conn.currentPath?.remoteEndpoint,
+                   case .hostPort(let host, let port) = remote {
+                    let clean = Self.cleanHostString("\(host)")
+                    Task { @MainActor in
+                        self?.upsertDiscovered(
+                            DiscoveredDevice(
+                                id: id,
+                                name: name,
+                                platform: platform,
+                                host: clean,
+                                port: Int(port.rawValue),
+                                token: token
+                            )
+                        )
+                    }
+                }
+                conn.cancel()
+            } else if case .failed = state {
+                conn.cancel()
+            }
+        }
+        conn.start(queue: queue)
+    }
+
+    private func startBeaconBroadcast() {
+        beaconTimer?.invalidate()
+        beaconTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.broadcastBeacon()
+            }
+        }
+    }
+
+    private func broadcastBeacon() {
+        guard listeningPort > 0 else { return }
+        let beacon = SendTabBeacon(
+            type: "parrotweb-send-tab-beacon",
+            deviceId: deviceId,
+            name: deviceName,
+            platform: devicePlatform,
+            port: Int(listeningPort),
+            token: pairingToken
+        )
+        guard let data = try? JSONEncoder().encode(beacon),
+              let port = NWEndpoint.Port(rawValue: Self.discoveryUDPPort) else { return }
+
+        let connection = NWConnection(host: NWEndpoint.Host("255.255.255.255"), port: port, using: .udp)
+        connection.stateUpdateHandler = { state in
+            if case .ready = state {
+                connection.send(content: data, completion: .contentProcessed { _ in
+                    connection.cancel()
+                })
+            } else if case .failed = state {
+                connection.cancel()
+            }
+        }
+        connection.start(queue: queue)
+    }
+
+    private func recordDiscoveredBeacon(_ beacon: SendTabBeacon, host: String) {
+        guard beacon.deviceId != deviceId else { return }
+        upsertDiscovered(
+            DiscoveredDevice(
+                id: beacon.deviceId,
+                name: beacon.name,
+                platform: beacon.platform,
+                host: host,
+                port: beacon.port,
+                token: beacon.token
+            )
+        )
+    }
+
+    private func upsertDiscovered(_ device: DiscoveredDevice) {
+        var list = discoveredDevices
+        if let idx = list.firstIndex(where: { $0.id == device.id }) {
+            list[idx] = device
+        } else {
+            list.append(device)
+        }
+        let cutoff = Date().addingTimeInterval(-45)
+        discoveredDevices = list.filter { $0.lastSeen > cutoff }
+    }
+
+    nonisolated private static func cleanHostString(_ raw: String) -> String {
+        raw.components(separatedBy: "%").first ?? raw
+    }
+}

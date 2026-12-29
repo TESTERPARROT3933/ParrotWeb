@@ -10,6 +10,7 @@ final class BrowserModel: ObservableObject {
     let persistence: PersistenceStore
     let passwordVault: PasswordVaultStore
     let downloadManager: DownloadManager
+    let sendTabService: SendTabService
 
     @Published var tabs: [BrowserTab] = []
     @Published var activeTabID: UUID?
@@ -31,6 +32,7 @@ final class BrowserModel: ObservableObject {
     @Published var isSidePanelOpen: Bool = false
     @Published var sidePanelTab: SidePanelTab = .notes
     @Published var isFindBarVisible: Bool = false
+    @Published var isFullscreenChromeHidden: Bool = false
     @Published var omniboxText: String = ""
     @Published var shouldFocusOmnibox: Bool = false
 
@@ -71,12 +73,14 @@ final class BrowserModel: ObservableObject {
         settings: BrowserSettings? = nil,
         persistence: PersistenceStore = PersistenceStore(),
         passwordVault: PasswordVaultStore? = nil,
-        downloadManager: DownloadManager? = nil
+        downloadManager: DownloadManager? = nil,
+        sendTabService: SendTabService? = nil
     ) {
         self.settings = settings ?? BrowserSettings()
         self.persistence = persistence
         self.passwordVault = passwordVault ?? PasswordVaultStore()
         self.downloadManager = downloadManager ?? DownloadManager()
+        self.sendTabService = sendTabService ?? SendTabService()
 
         let defaultWorkspace = Workspace.makeDefault()
         self.workspaces = [defaultWorkspace]
@@ -89,6 +93,7 @@ final class BrowserModel: ObservableObject {
 
         restoreSession()
         observeSettings()
+        self.sendTabService.start()
 
         Task {
             await recompileContentBlockers()
@@ -386,6 +391,30 @@ final class BrowserModel: ObservableObject {
 
     func syncOmniboxFromActiveTab() {
         omniboxText = activeTab?.url?.absoluteString ?? ""
+    }
+
+    @discardableResult
+    func pasteAndGo(from rawString: String? = nil) -> Bool {
+        let candidate = (rawString ?? UIPasteboard.general.string ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !candidate.isEmpty else {
+            showToast("Clipboard is empty")
+            return false
+        }
+        if handlePairingQR(candidate) {
+            return true
+        }
+        submitOmnibox(candidate)
+        return true
+    }
+
+    @discardableResult
+    func handlePairingQR(_ raw: String) -> Bool {
+        guard let device = SendTabService.parsePairingURI(raw) else { return false }
+        sendTabService.addManualDevice(host: device.host, port: device.port, name: device.name, token: device.token)
+        showToast("Paired with \(device.name)")
+        activeSheet = .sendTab
+        return true
     }
 
     private func handleNavigationCommitted(tab: BrowserTab, url: URL, title: String) {
