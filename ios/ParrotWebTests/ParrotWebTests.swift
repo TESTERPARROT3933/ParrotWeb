@@ -84,10 +84,12 @@ final class ParrotWebTests: XCTestCase {
             zoomLevel: 1.15,
             contentMode: .desktop
         )
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
         let closed = ClosedTabRecord(
             title: "GitHub",
             urlString: "https://github.com",
             mode: .normal,
+            closedAt: fixedDate,
             workspaceID: ws.id
         )
 
@@ -103,11 +105,11 @@ final class ParrotWebTests: XCTestCase {
         let loadedSession = store.loadSession()
         XCTAssertEqual(loadedSession, session)
 
-        let bookmark = BookmarkItem(title: "MDN", urlString: "https://developer.mozilla.org", folder: "Dev")
+        let bookmark = BookmarkItem(title: "MDN", urlString: "https://developer.mozilla.org", folder: "Dev", createdAt: fixedDate)
         store.saveBookmarks([bookmark])
         XCTAssertEqual(store.loadBookmarks(), [bookmark])
 
-        let readingItem = ReadingListItem(title: "Article", urlString: "https://example.com/a", excerpt: "example.com")
+        let readingItem = ReadingListItem(title: "Article", urlString: "https://example.com/a", excerpt: "example.com", addedAt: fixedDate)
         store.saveReadingList([readingItem])
         XCTAssertEqual(store.loadReadingList(), [readingItem])
 
