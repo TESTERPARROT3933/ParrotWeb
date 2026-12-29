@@ -76,7 +76,7 @@ struct IPadBrowserShell: View {
             HStack(spacing: 5) {
                 Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(tab.isSecure ? .secondary : .orange)
+                    .foregroundStyle(tab.isSecure ? Color.secondary : Color.orange)
                 Text(URLResolver.displayHost(for: tab.url))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.primary.opacity(0.92))
