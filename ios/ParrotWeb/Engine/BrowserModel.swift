@@ -68,15 +68,15 @@ final class BrowserModel: ObservableObject {
     }
 
     init(
-        settings: BrowserSettings = BrowserSettings(),
+        settings: BrowserSettings? = nil,
         persistence: PersistenceStore = PersistenceStore(),
-        passwordVault: PasswordVaultStore = PasswordVaultStore(),
-        downloadManager: DownloadManager = DownloadManager()
+        passwordVault: PasswordVaultStore? = nil,
+        downloadManager: DownloadManager? = nil
     ) {
-        self.settings = settings
+        self.settings = settings ?? BrowserSettings()
         self.persistence = persistence
-        self.passwordVault = passwordVault
-        self.downloadManager = downloadManager
+        self.passwordVault = passwordVault ?? PasswordVaultStore()
+        self.downloadManager = downloadManager ?? DownloadManager()
 
         let defaultWorkspace = Workspace.makeDefault()
         self.workspaces = [defaultWorkspace]
