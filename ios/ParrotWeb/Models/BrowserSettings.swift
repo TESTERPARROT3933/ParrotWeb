@@ -88,8 +88,8 @@ final class BrowserSettings: ObservableObject {
     @Published var wallpaperBlurRadius: Double {
         didSet { defaults.set(wallpaperBlurRadius, forKey: Keys.wallpaperBlurRadius) }
     }
+    @Published private(set) var cachedCustomWallpaper: UIImage?
     @Published private(set) var customWallpaperVersion: Int = 0
-    @Published private(set) var customWallpaperImage: UIImage?
 
     var isRTL: Bool {
         BrowserLanguage.isRTLCode(languageCode)
@@ -138,7 +138,7 @@ final class BrowserSettings: ObservableObject {
         let storedDim = defaults.object(forKey: Keys.wallpaperDimAmount) as? Double
         self.wallpaperDimAmount = storedDim ?? 0.35
         self.wallpaperBlurRadius = defaults.double(forKey: Keys.wallpaperBlurRadius)
-        self.customWallpaperImage = Self.loadImageFromDisk(url: self.customWallpaperURL)
+        reloadCachedWallpaperAsync()
     }
 
     var customWallpaperURL: URL? {
@@ -148,66 +148,45 @@ final class BrowserSettings: ObservableObject {
         return appSupport.appendingPathComponent("ParrotWeb", isDirectory: true).appendingPathComponent(name)
     }
 
-    nonisolated static func downsampleWallpaperData(_ data: Data, maxPixelSize: Int = 1920) -> Data? {
-        let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
-        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
-            return UIImage(data: data)?.jpegData(compressionQuality: 0.82)
+    private func reloadCachedWallpaperAsync() {
+        guard let url = customWallpaperURL else {
+            cachedCustomWallpaper = nil
+            return
         }
-        let thumbOptions: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
-        ]
-        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
-            return UIImage(data: data)?.jpegData(compressionQuality: 0.82)
+        Task.detached(priority: .userInitiated) {
+            let img = Self.downsampleImage(fromURL: url, maxPixelSize: 1600)
+            await MainActor.run {
+                self.cachedCustomWallpaper = img
+            }
         }
-        return UIImage(cgImage: cgImage).jpegData(compressionQuality: 0.82)
-    }
-
-    nonisolated private static func loadImageFromDisk(url: URL?) -> UIImage? {
-        guard let url, let data = try? Data(contentsOf: url) else { return nil }
-        return UIImage(data: data)
-    }
-
-    func setCustomWallpaperAsync(from data: Data) async {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        let dir = appSupport.appendingPathComponent("ParrotWeb", isDirectory: true)
-        let filename = "custom-wallpaper.jpg"
-        let dest = dir.appendingPathComponent(filename)
-
-        let preparedImage: UIImage? = await Task.detached(priority: .userInitiated) {
-            let jpeg = Self.downsampleWallpaperData(data, maxPixelSize: 1920) ?? data
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try? jpeg.write(to: dest, options: [.atomic])
-            return UIImage(data: jpeg)
-        }.value
-
-        customWallpaperFilename = filename
-        customWallpaperImage = preparedImage
-        customWallpaperVersion += 1
     }
 
     func saveCustomWallpaperData(_ data: Data) {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         let dir = appSupport.appendingPathComponent("ParrotWeb", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let filename = "custom-wallpaper.jpg"
         let dest = dir.appendingPathComponent(filename)
-        let jpeg = Self.downsampleWallpaperData(data, maxPixelSize: 1920) ?? data
-        try? jpeg.write(to: dest, options: [.atomic])
-        customWallpaperFilename = filename
-        customWallpaperImage = UIImage(data: jpeg)
-        customWallpaperVersion += 1
+
+        Task.detached(priority: .userInitiated) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let downsampled = Self.downsampleImage(fromData: data, maxPixelSize: 1600)
+            if let downsampled, let jpeg = downsampled.jpegData(compressionQuality: 0.82) {
+                try? jpeg.write(to: dest, options: [.atomic])
+            } else {
+                try? data.write(to: dest, options: [.atomic])
+            }
+            let finalImage = downsampled ?? Self.downsampleImage(fromURL: dest, maxPixelSize: 1600)
+            await MainActor.run {
+                self.customWallpaperFilename = filename
+                self.cachedCustomWallpaper = finalImage
+                self.customWallpaperVersion += 1
+            }
+        }
     }
 
     func loadCustomWallpaperImage() -> UIImage? {
-        if let cached = customWallpaperImage { return cached }
-        let loaded = Self.loadImageFromDisk(url: customWallpaperURL)
-        customWallpaperImage = loaded
-        return loaded
+        cachedCustomWallpaper
     }
 
     func clearCustomWallpaper() {
@@ -215,8 +194,37 @@ final class BrowserSettings: ObservableObject {
             try? FileManager.default.removeItem(at: url)
         }
         customWallpaperFilename = nil
-        customWallpaperImage = nil
+        cachedCustomWallpaper = nil
         customWallpaperVersion += 1
+    }
+
+    nonisolated private static func downsampleImage(fromData data: Data, maxPixelSize: CGFloat) -> UIImage? {
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, options as CFDictionary) else {
+            return nil
+        }
+        return makeThumbnail(from: source, maxPixelSize: maxPixelSize)
+    }
+
+    nonisolated private static func downsampleImage(fromURL url: URL, maxPixelSize: CGFloat) -> UIImage? {
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, options as CFDictionary) else {
+            return nil
+        }
+        return makeThumbnail(from: source, maxPixelSize: maxPixelSize)
+    }
+
+    nonisolated private static func makeThumbnail(from source: CGImageSource, maxPixelSize: CGFloat) -> UIImage? {
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary) else {
+            return nil
+        }
+        return UIImage(cgImage: cgImage)
     }
 
     func isHostAllowlisted(_ host: String) -> Bool {

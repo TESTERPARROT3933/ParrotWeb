@@ -51,6 +51,7 @@ struct SendTabBeacon: Codable, Equatable {
 final class SendTabService: ObservableObject {
     static let bonjourServiceType = "_parrotweb-tab._tcp"
     static let discoveryUDPPort: UInt16 = 45891
+    static let defaultHTTPPort: UInt16 = 45892
 
     @Published private(set) var discoveredDevices: [DiscoveredDevice] = []
     @Published var manualDevices: [DiscoveredDevice] = []
@@ -249,43 +250,73 @@ final class SendTabService: ObservableObject {
     // MARK: - Private Network Setup
 
     private func startHTTPListener() {
-        do {
-            let params = NWParameters.tcp
-            params.includePeerToPeer = true
-            let listener = try NWListener(using: params)
-            listener.service = NWListener.Service(
-                name: deviceName,
-                type: Self.bonjourServiceType,
-                txtRecord: NWTXTRecord([
-                    "id": deviceId,
-                    "platform": devicePlatform,
-                    "token": pairingToken
-                ])
-            )
-            listener.stateUpdateHandler = { [weak self] state in
-                if case .ready = state, let port = listener.port?.rawValue {
-                    Task { @MainActor in
-                        self?.listeningPort = port
-                    }
+        let params = NWParameters.tcp
+        params.includePeerToPeer = true
+        params.allowLocalEndpointReuse = true
+
+        let fixedPort = NWEndpoint.Port(rawValue: Self.defaultHTTPPort)
+        let listener: NWListener
+        if let fixedPort, let fixedListener = try? NWListener(using: params, on: fixedPort) {
+            listener = fixedListener
+        } else if let fallbackListener = try? NWListener(using: params) {
+            listener = fallbackListener
+        } else {
+            return
+        }
+
+        let healthPayload: [String: Any] = [
+            "ok": true,
+            "deviceId": deviceId,
+            "name": deviceName,
+            "platform": devicePlatform,
+            "port": Int(Self.defaultHTTPPort),
+            "token": pairingToken
+        ]
+        let healthData = (try? JSONSerialization.data(withJSONObject: healthPayload)) ?? Data("{\"ok\":true}".utf8)
+
+        listener.service = NWListener.Service(
+            name: deviceName,
+            type: Self.bonjourServiceType,
+            txtRecord: NWTXTRecord([
+                "id": deviceId,
+                "platform": devicePlatform,
+                "token": pairingToken
+            ])
+        )
+        listener.stateUpdateHandler = { [weak self] state in
+            if case .ready = state, let port = listener.port?.rawValue {
+                Task { @MainActor in
+                    self?.listeningPort = port
                 }
             }
-            listener.newConnectionHandler = { [weak self] connection in
-                self?.handleIncomingHTTPConnection(connection)
-            }
-            listener.start(queue: queue)
-            self.httpListener = listener
-        } catch {
-            // Network listener unavailable in restricted environment
         }
+        listener.newConnectionHandler = { [weak self] connection in
+            self?.handleIncomingHTTPConnection(connection, healthData: healthData)
+        }
+        listener.start(queue: queue)
+        self.httpListener = listener
     }
 
-    nonisolated private func handleIncomingHTTPConnection(_ connection: NWConnection) {
+    nonisolated private func handleIncomingHTTPConnection(_ connection: NWConnection, healthData: Data) {
         let q = self.queue
         connection.start(queue: q)
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
             defer { connection.cancel() }
-            guard let data,
-                  let payload = Self.parseIncomingHTTPRequest(data),
+            guard let data, let raw = String(data: data, encoding: .utf8) else {
+                let bad = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                connection.send(content: bad.data(using: .utf8), completion: .idempotent)
+                return
+            }
+
+            if raw.hasPrefix("GET /health") {
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(healthData.count)\r\nConnection: close\r\n\r\n"
+                var resp = Data(head.utf8)
+                resp.append(healthData)
+                connection.send(content: resp, completion: .idempotent)
+                return
+            }
+
+            guard let payload = Self.parseIncomingHTTPRequest(data),
                   let url = URL(string: payload.url) else {
                 let bad = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 connection.send(content: bad.data(using: .utf8), completion: .idempotent)
