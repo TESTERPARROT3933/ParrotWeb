@@ -266,4 +266,39 @@ final class ParrotWebTests: XCTestCase {
         XCTAssertEqual(model.activeTab?.url?.absoluteString, "https://apple.com")
         XCTAssertFalse(model.pasteAndGo(from: "   "))
     }
+
+    // MARK: - Non-Google Web Login / OAuth / SSO Detection
+
+    func testNonGoogleOAuthAndLoginURLDetection() {
+        let authURLs = [
+            "https://www.facebook.com/v19.0/dialog/oauth?client_id=123",
+            "https://discord.com/oauth2/authorize?client_id=456&response_type=code",
+            "https://x.com/i/flow/login",
+            "https://access.line.me/oauth2/v2.1/authorize",
+            "https://login.live.com/oauth20_authorize.srf",
+            "https://company.okta.com/app/saml",
+            "https://tenant.auth0.com/authorize?redirect_uri=https://app.example.com",
+            "https://sso.university.edu/idp/profile/SAML2",
+            "https://id.twitch.tv/oauth2/authorize",
+            "https://example.com/sign-in",
+            "about:blank"
+        ]
+        for raw in authURLs {
+            let url = URL(string: raw)!
+            XCTAssertTrue(URLResolver.isOAuthURL(url), "Expected OAuth/login URL to be detected: \(raw)")
+        }
+
+        let normalURLs = [
+            "https://en.wikipedia.org/wiki/Swift",
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://github.com/apple/swift"
+        ]
+        for raw in normalURLs {
+            let url = URL(string: raw)!
+            XCTAssertFalse(URLResolver.isOAuthURL(url), "Did not expect normal URL to be treated as OAuth: \(raw)")
+        }
+
+        // Facebook Login SDK must not be blocked in standard mode
+        XCTAssertFalse(ContentBlockerEngine.standardTrackerDomains.contains("connect\\.facebook\\.net"))
+    }
 }

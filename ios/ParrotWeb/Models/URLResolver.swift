@@ -147,16 +147,72 @@ struct URLResolver {
     }
 
     static func isOAuthURL(_ url: URL) -> Bool {
+        let scheme = (url.scheme ?? "").lowercased()
+        if scheme == "about" {
+            return true
+        }
         let host = (url.host ?? "").lowercased()
         let path = url.path.lowercased()
-        let authHosts = ["accounts.google.com", "appleid.apple.com", "login.microsoftonline.com", "github.com"]
-        if authHosts.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
-            if host == "github.com" {
-                return path.hasPrefix("/login") || path.hasPrefix("/sessions")
+        let query = (url.query ?? "").lowercased()
+
+        // Known identity, OAuth, and SSO provider hosts
+        let exactOrSuffixAuthHosts = [
+            "accounts.google.com",
+            "appleid.apple.com",
+            "login.microsoftonline.com",
+            "login.live.com",
+            "auth0.com",
+            "okta.com",
+            "oktapreview.com",
+            "okta-emea.com",
+            "amazoncognito.com",
+            "onelogin.com",
+            "pingidentity.com",
+            "access.line.me",
+            "id.twitch.tv",
+            "kauth.kakao.com",
+            "nid.naver.com",
+            "oauth.vk.com",
+            "api.twitter.com",
+            "login.yahoo.com",
+            "id.atlassian.com",
+            "slack.com"
+        ]
+        if exactOrSuffixAuthHosts.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
+            if host == "slack.com" {
+                return path.contains("/oauth") || path.contains("/openid") || path.contains("/signin")
             }
             return true
         }
-        return path.contains("/oauth") || path.contains("/authorize") || path.contains("/auth/login")
+
+        // Common auth/login/SSO subdomains (e.g. login.example.com, sso.company.com, auth.site.io)
+        if let firstLabel = host.split(separator: ".").first.map(String.init) {
+            let authSubdomains: Set<String> = [
+                "login", "signin", "sign-in", "auth", "oauth", "oauth2",
+                "sso", "id", "identity", "accounts", "account", "idp"
+            ]
+            if authSubdomains.contains(firstLabel) {
+                return true
+            }
+        }
+
+        // Site-specific login/OAuth paths (GitHub, Facebook, Discord, X/Twitter, Steam, PayPal, etc.)
+        let authPathFragments = [
+            "/oauth", "/authorize", "/auth/", "/login", "/signin", "/sign-in",
+            "/sessions", "/sso", "/saml", "/oidc", "/openid",
+            "/connect/authorize", "/dialog/oauth", "/i/flow/login", "/i/oauth",
+            "/protocol/openid-connect"
+        ]
+        if authPathFragments.contains(where: { path.contains($0) }) {
+            return true
+        }
+
+        // OAuth / OIDC query parameters
+        if query.contains("redirect_uri=") || query.contains("response_type=") || query.contains("client_id=") {
+            return true
+        }
+
+        return false
     }
 
     static func isIPv4Address(_ value: String) -> Bool {

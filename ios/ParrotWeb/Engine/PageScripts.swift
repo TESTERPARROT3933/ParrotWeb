@@ -64,7 +64,8 @@ enum PageScripts {
           if (!target || target.tagName !== 'IMG') return;
           var rect = target.getBoundingClientRect();
           if (rect.width < 64 || rect.height < 64) return;
-          if (target.closest('a, button, [role="button"], [onclick], input, label')) return;
+          if (target.closest('a, button, [role="button"], [onclick], [tabindex], input, label, form')) return;
+          if (window.getComputedStyle && window.getComputedStyle(target).cursor === 'pointer') return;
           var src = target.currentSrc || target.src;
           if (!src || !/^https?:/i.test(src)) return;
           window.webkit.messageHandlers.parrotBridge.postMessage({

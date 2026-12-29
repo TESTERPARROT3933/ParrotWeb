@@ -134,13 +134,14 @@ struct BrowserRootView: View {
             }
         }
         .sheet(isPresented: Binding(
-            get: { model.activePopupWebView != nil },
-            set: { if !$0 { model.activePopupWebView = nil } }
+            get: { !model.popupWebViews.isEmpty },
+            set: { if !$0 { model.popupWebViews.removeAll() } }
         )) {
             if let popupWebView = model.activePopupWebView {
                 LivePopupWebViewSheet(webView: popupWebView) {
-                    model.activePopupWebView = nil
+                    model.popupWebViews.removeAll { $0 === popupWebView }
                 }
+                .id(ObjectIdentifier(popupWebView))
             }
         }
         .sheet(isPresented: Binding(
@@ -275,27 +276,120 @@ struct ShareActivitySheet: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
+@MainActor
+private final class PopupWebViewObserver: ObservableObject {
+    @Published var hostTitle: String = "Sign In"
+    @Published var isSecure: Bool = true
+    @Published var canGoBack: Bool = false
+    @Published var canGoForward: Bool = false
+    @Published var isLoading: Bool = false
+    @Published var estimatedProgress: Double = 0
+
+    private var observations: [NSKeyValueObservation] = []
+
+    init(webView: WKWebView) {
+        update(from: webView)
+        observations = [
+            webView.observe(\.url, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in self?.update(from: view) }
+            },
+            webView.observe(\.title, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in self?.update(from: view) }
+            },
+            webView.observe(\.canGoBack, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in self?.canGoBack = view.canGoBack }
+            },
+            webView.observe(\.canGoForward, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in self?.canGoForward = view.canGoForward }
+            },
+            webView.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in self?.isLoading = view.isLoading }
+            },
+            webView.observe(\.estimatedProgress, options: [.new]) { [weak self] view, _ in
+                Task { @MainActor in self?.estimatedProgress = view.estimatedProgress }
+            }
+        ]
+    }
+
+    deinit {
+        observations.forEach { $0.invalidate() }
+    }
+
+    private func update(from webView: WKWebView) {
+        let host = webView.url?.host ?? ""
+        if !host.isEmpty {
+            hostTitle = host
+        } else if let title = webView.title, !title.isEmpty {
+            hostTitle = title
+        } else {
+            hostTitle = "Sign In"
+        }
+        isSecure = (webView.url?.scheme?.lowercased() ?? "https") == "https"
+        canGoBack = webView.canGoBack
+        canGoForward = webView.canGoForward
+        isLoading = webView.isLoading
+        estimatedProgress = webView.estimatedProgress
+    }
+}
+
 struct LivePopupWebViewSheet: View {
     let webView: WKWebView
     let onClose: () -> Void
+    @StateObject private var observer: PopupWebViewObserver
+
+    init(webView: WKWebView, onClose: @escaping () -> Void) {
+        self.webView = webView
+        self.onClose = onClose
+        _observer = StateObject(wrappedValue: PopupWebViewObserver(webView: webView))
+    }
 
     var body: some View {
         NavigationStack {
-            ExistingWebViewRepresentable(webView: webView)
-                .navigationTitle(webView.url?.host ?? "Sign In")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Close") { onClose() }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            webView.reload()
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
+            VStack(spacing: 0) {
+                if observer.isLoading {
+                    ProgressView(value: max(0.05, observer.estimatedProgress), total: 1.0)
+                        .progressViewStyle(.linear)
+                        .frame(height: 2)
+                }
+                ExistingWebViewRepresentable(webView: webView)
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close") { onClose() }
+                }
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 5) {
+                        Image(systemName: observer.isSecure ? "lock.fill" : "exclamationmark.triangle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(observer.isSecure ? Color.secondary : Color.orange)
+                        Text(observer.hostTitle)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
                     }
                 }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        webView.goBack()
+                    } label: {
+                        Image(systemName: "chevron.backward")
+                    }
+                    .disabled(!observer.canGoBack)
+
+                    Button {
+                        webView.goForward()
+                    } label: {
+                        Image(systemName: "chevron.forward")
+                    }
+                    .disabled(!observer.canGoForward)
+
+                    Button {
+                        webView.reload()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+            }
         }
     }
 }

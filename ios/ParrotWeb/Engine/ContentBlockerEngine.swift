@@ -9,7 +9,6 @@ struct ContentBlockerEngine {
         "google-analytics\\.com",
         "googletagmanager\\.com",
         "adservice\\.google\\.com",
-        "connect\\.facebook\\.net",
         "pixel\\.facebook\\.com",
         "analytics\\.tiktok\\.com",
         "ads\\.twitter\\.com",
@@ -126,7 +125,7 @@ struct ContentBlockerEngine {
     static func compileRuleList(strict: Bool, allowlist: [String]) async -> WKContentRuleList? {
         let json = buildRulesJSON(strict: strict, allowlist: allowlist)
         let idSuffix = strict ? "strict" : "standard"
-        let identifier = "com.parrotweb.contentblocker.\(idSuffix).\(abs(allowlist.joined(separator: ",").hashValue))"
+        let identifier = "com.parrotweb.contentblocker.v2.\(idSuffix).\(abs(allowlist.joined(separator: ",").hashValue))"
         guard let store = WKContentRuleListStore.default() else { return nil }
         return await withCheckedContinuation { continuation in
             store.compileContentRuleList(forIdentifier: identifier, encodedContentRuleList: json) { list, _ in

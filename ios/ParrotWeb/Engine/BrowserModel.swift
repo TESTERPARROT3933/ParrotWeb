@@ -40,7 +40,8 @@ final class BrowserModel: ObservableObject {
     @Published var shouldFocusOmnibox: Bool = false
 
     @Published var activeSheet: AppSheet?
-    @Published var activePopupWebView: WKWebView?
+    @Published var popupWebViews: [WKWebView] = []
+    var activePopupWebView: WKWebView? { popupWebViews.last }
     @Published var tappedImageURL: URL?
     @Published var tappedImageAlt: String = ""
     @Published var jsAlert: JSAlertRequest?
@@ -247,12 +248,10 @@ final class BrowserModel: ObservableObject {
             _ = self?.createTab(mode: linkMode, url: linkURL, select: true)
         }
         tab.onOpenPopupWebView = { [weak self] popupWebView in
-            self?.activePopupWebView = popupWebView
+            self?.popupWebViews.append(popupWebView)
         }
         tab.onClosePopupWebView = { [weak self] popupWebView in
-            if self?.activePopupWebView === popupWebView {
-                self?.activePopupWebView = nil
-            }
+            self?.popupWebViews.removeAll { $0 === popupWebView }
         }
         tab.onImageTapped = { [weak self] imageURL, alt in
             self?.tappedImageURL = imageURL

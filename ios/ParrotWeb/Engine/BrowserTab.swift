@@ -576,14 +576,28 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 return
             }
 
-            if let targetURL = navigationAction.request.url,
-               navigationAction.targetFrame?.isMainFrame == true {
-                let httpsOnly = self.onRequestSettings?().httpsOnlyEnabled ?? false
-                let sanitized = URLResolver.sanitizeURL(targetURL, mode: self.mode, httpsOnly: httpsOnly)
-                if sanitized != targetURL {
+            if let targetURL = navigationAction.request.url {
+                let scheme = (targetURL.scheme ?? "").lowercased()
+                if scheme == "mailto" || scheme == "tel" || scheme == "sms" {
                     decisionHandler(.cancel, preferences)
-                    self.load(url: sanitized)
+                    UIApplication.shared.open(targetURL)
                     return
+                }
+
+                // Never cancel & re-GET non-GET requests (POST login forms, SAML assertions, OAuth callbacks).
+                let method = (navigationAction.request.httpMethod ?? "GET").uppercased()
+                if method == "GET", navigationAction.targetFrame?.isMainFrame == true {
+                    let httpsOnly = self.onRequestSettings?().httpsOnlyEnabled ?? false
+                    let sanitized = URLResolver.sanitizeURL(targetURL, mode: self.mode, httpsOnly: httpsOnly)
+                    if sanitized != targetURL {
+                        decisionHandler(.cancel, preferences)
+                        if webView === self.webView {
+                            self.load(url: sanitized)
+                        } else {
+                            webView.load(URLRequest(url: sanitized))
+                        }
+                        return
+                    }
                 }
             }
 
@@ -623,6 +637,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
     nonisolated func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         Task { @MainActor in
+            guard webView === self.webView else { return }
             // Auto-expand toolbars when navigating to a new page (e.g. tapping a link like "More")
             self.chromeCollapseProgress = 0
             self.isChromeCollapsed = false
@@ -631,6 +646,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task { @MainActor in
+            guard webView === self.webView else { return }
             self.refreshControl?.endRefreshing()
             self.inspectServerTrust()
             let host = webView.url?.host
@@ -652,12 +668,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
     nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         Task { @MainActor in
+            guard webView === self.webView else { return }
             self.refreshControl?.endRefreshing()
         }
     }
 
     nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         Task { @MainActor in
+            guard webView === self.webView else { return }
             self.refreshControl?.endRefreshing()
         }
     }
@@ -670,8 +688,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         for navigationAction: WKNavigationAction,
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        // Regular link clicks with target="_blank" open cleanly in a new tab (unless it's an OAuth/auth flow).
-        if navigationAction.navigationType == .linkActivated,
+        // Explicit popup dimensions (window.open with width/height) or OAuth/SSO/login URLs
+        // MUST open as a real child WKWebView preserving `window.opener`, `postMessage`, cookies, and `window.close()`.
+        let hasPopupFeatures = (windowFeatures.width != nil || windowFeatures.height != nil)
+        let isFromPopup = MainActor.assumeIsolated { webView !== self.webView }
+
+        if !hasPopupFeatures,
+           !isFromPopup,
+           navigationAction.navigationType == .linkActivated,
            let targetURL = navigationAction.request.url,
            !URLResolver.isOAuthURL(targetURL) {
             Task { @MainActor in
@@ -680,11 +704,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             return nil
         }
 
-        // For window.open() / OAuth / Google / Instagram / Apple web logins:
+        // For window.open() / OAuth / SSO / social / banking / web logins:
         // MUST synchronously return a WKWebView built with the EXACT `configuration` WebKit passed in
         // so `window.opener`, `postMessage`, cookies, and `window.close()` work natively!
         return MainActor.assumeIsolated {
             let popup = WKWebView(frame: .zero, configuration: configuration)
+            popup.navigationDelegate = self
             popup.uiDelegate = self
             popup.allowsBackForwardNavigationGestures = true
             popup.customUserAgent = webView.customUserAgent
