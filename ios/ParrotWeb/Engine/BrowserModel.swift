@@ -13,7 +13,9 @@ final class BrowserModel: ObservableObject {
     let sendTabService: SendTabService
 
     @Published var tabs: [BrowserTab] = []
-    @Published var activeTabID: UUID?
+    @Published var activeTabID: UUID? {
+        didSet { bindActiveTabUpdates() }
+    }
     @Published var splitSecondaryTabID: UUID?
     @Published var splitRatio: CGFloat = 0.5
     @Published var isSplitViewActive: Bool = false
@@ -50,6 +52,7 @@ final class BrowserModel: ObservableObject {
     private var standardRuleList: WKContentRuleList?
     private var strictRuleList: WKContentRuleList?
     private var cancellables: Set<AnyCancellable> = []
+    private var activeTabCancellable: AnyCancellable?
 
     var activeTab: BrowserTab? {
         tabs.first(where: { $0.id == activeTabID }) ?? tabs.first
@@ -95,11 +98,19 @@ final class BrowserModel: ObservableObject {
         self.notes = persistence.loadNotes()
 
         restoreSession()
+        bindActiveTabUpdates()
         observeSettings()
         self.sendTabService.start()
 
         Task {
             await recompileContentBlockers()
+        }
+    }
+
+    private func bindActiveTabUpdates() {
+        activeTabCancellable?.cancel()
+        activeTabCancellable = activeTab?.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
         }
     }
 

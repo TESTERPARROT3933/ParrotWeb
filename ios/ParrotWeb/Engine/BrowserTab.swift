@@ -203,8 +203,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     nonisolated func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        let startY = scrollView.contentOffset.y
-        Task { @MainActor in
+        MainActor.assumeIsolated {
+            let startY = scrollView.contentOffset.y
             self.dragStartOffsetY = startY
             self.lastScrollY = startY
             self.isUserActivelyDragging = true
@@ -212,20 +212,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     nonisolated func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        let offsetY = scrollView.contentOffset.y
-        Task { @MainActor in
+        MainActor.assumeIsolated {
             if !decelerate {
                 self.isUserActivelyDragging = false
             }
-            self.snapChromeCollapse(offsetY: offsetY)
+            self.snapChromeCollapse(offsetY: scrollView.contentOffset.y)
         }
     }
 
     nonisolated func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-        let offsetY = scrollView.contentOffset.y
-        Task { @MainActor in
+        MainActor.assumeIsolated {
             self.isUserActivelyDragging = false
-            self.snapChromeCollapse(offsetY: offsetY)
+            self.snapChromeCollapse(offsetY: scrollView.contentOffset.y)
         }
     }
 
@@ -241,13 +239,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     nonisolated func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        let offsetY = scrollView.contentOffset.y
-        let contentHeight = scrollView.contentSize.height
-        let frameHeight = scrollView.bounds.height
-        let isDragging = scrollView.isDragging
-        let isZooming = scrollView.isZooming || scrollView.isZoomBouncing
-        let translation = scrollView.panGestureRecognizer.translation(in: scrollView)
-        Task { @MainActor in
+        MainActor.assumeIsolated {
+            let offsetY = scrollView.contentOffset.y
+            let contentHeight = scrollView.contentSize.height
+            let frameHeight = scrollView.bounds.height
+            let isDragging = scrollView.isDragging
+            let isZooming = scrollView.isZooming || scrollView.isZoomBouncing
+            let translation = scrollView.panGestureRecognizer.translation(in: scrollView)
             let delta = offsetY - self.lastScrollY
             defer { self.lastScrollY = offsetY }
 
@@ -258,7 +256,6 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 }
                 return
             }
-            // Always restore smoothly at the top of the page
             if offsetY <= 8 {
                 if self.chromeCollapseProgress != 0 || self.isChromeCollapsed {
                     self.chromeCollapseProgress = 0
@@ -266,11 +263,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 }
                 return
             }
-            // Ignore bottom overscroll bounce
             if offsetY + frameHeight >= contentHeight - 8 {
                 return
             }
-            // Only react to active vertical scroll drags (never taps, presses, or pinch-zooms)
             guard self.isUserActivelyDragging, isDragging, !isZooming else { return }
             guard abs(delta) >= 2 else { return }
             guard abs(translation.y) > abs(translation.x) * 1.2 else { return }
