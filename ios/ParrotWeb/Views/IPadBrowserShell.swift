@@ -291,6 +291,12 @@ struct IPadBrowserShell: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
+
+                Button {
+                    model.activeSheet = .account
+                } label: {
+                    AccountAvatarView(account: model.accountStore.activeAccount, size: 26)
+                }
             }
             .font(.system(size: 16, weight: .medium))
             .buttonStyle(.plain)

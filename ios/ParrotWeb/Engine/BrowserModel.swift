@@ -11,6 +11,7 @@ final class BrowserModel: ObservableObject {
     let passwordVault: PasswordVaultStore
     let downloadManager: DownloadManager
     let sendTabService: SendTabService
+    let accountStore: AccountStore
 
     @Published var tabs: [BrowserTab] = []
     @Published var activeTabID: UUID? {
@@ -82,13 +83,15 @@ final class BrowserModel: ObservableObject {
         persistence: PersistenceStore = PersistenceStore(),
         passwordVault: PasswordVaultStore? = nil,
         downloadManager: DownloadManager? = nil,
-        sendTabService: SendTabService? = nil
+        sendTabService: SendTabService? = nil,
+        accountStore: AccountStore? = nil
     ) {
         self.settings = settings ?? BrowserSettings()
         self.persistence = persistence
         self.passwordVault = passwordVault ?? PasswordVaultStore()
         self.downloadManager = downloadManager ?? DownloadManager()
         self.sendTabService = sendTabService ?? SendTabService()
+        self.accountStore = accountStore ?? AccountStore()
 
         let defaultWorkspace = Workspace.makeDefault()
         self.workspaces = [defaultWorkspace]
@@ -102,6 +105,11 @@ final class BrowserModel: ObservableObject {
         restoreSession()
         bindActiveTabUpdates()
         observeSettings()
+        self.accountStore.objectWillChange
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
         self.sendTabService.start()
 
         Task {

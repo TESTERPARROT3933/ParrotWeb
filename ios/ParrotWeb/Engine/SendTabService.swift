@@ -270,6 +270,29 @@ final class SendTabService: ObservableObject {
         }
     }
 
+    func fetchAccountsSnapshot(from device: DiscoveredDevice) async -> PCAccountsSnapshotResponse? {
+        guard let endpoint = URL(string: "http://\(device.host):\(device.port)/accounts-snapshot") else {
+            return nil
+        }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "GET"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if !device.token.isEmpty {
+            request.setValue(device.token, forHTTPHeaderField: "X-Parrot-Token")
+        }
+        request.timeoutInterval = 8
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                return nil
+            }
+            let decoded = try JSONDecoder().decode(PCAccountsSnapshotResponse.self, from: data)
+            return decoded.ok ? decoded : nil
+        } catch {
+            return nil
+        }
+    }
+
     nonisolated static func parsePairingURI(_ raw: String) -> DiscoveredDevice? {
         guard let components = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               components.scheme?.lowercased() == "parrotweb-pair",

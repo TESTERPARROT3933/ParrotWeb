@@ -384,4 +384,71 @@ final class ParrotWebTests: XCTestCase {
         XCTAssertEqual(L10n.t("settings", lang: "th"), "การตั้งค่า")
         XCTAssertEqual(L10n.t("settings", lang: "ja"), "設定")
     }
+
+    // MARK: - ParrotWeb Account System & PC PBKDF2 Compatibility
+
+    @MainActor
+    func testAccountStoreCreationLockAndPCAccountSignIn() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ParrotWebAccounts-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = AccountStore(baseDirectory: tempDir)
+        let createResult = store.createAccount(
+            name: "Alice Parrot",
+            emailOrHandle: "alice",
+            password: "secret-password",
+            accentHex: "#3B82F6"
+        )
+        guard case .success(let created) = createResult else {
+            XCTFail("Expected account creation to succeed")
+            return
+        }
+        XCTAssertEqual(created.handle, "@alice")
+        XCTAssertTrue(created.hasPassword)
+        XCTAssertTrue(ParrotPasswordHasher.verifyPassword("secret-password", hash: created.passwordHash, salt: created.passwordSalt))
+        XCTAssertFalse(ParrotPasswordHasher.verifyPassword("wrong", hash: created.passwordHash, salt: created.passwordSalt))
+
+        // Lock and unlock
+        store.lockActiveAccount()
+        XCTAssertTrue(store.isActiveAccountLocked)
+        XCTAssertFalse(store.unlockActiveAccount(password: "wrong"))
+        XCTAssertTrue(store.unlockActiveAccount(password: "secret-password"))
+        XCTAssertFalse(store.isActiveAccountLocked)
+
+        // Sign in with PC ParrotWeb account (verifying PC PBKDF2-HMAC-SHA256 hash)
+        let pcHashed = ParrotPasswordHasher.hashPassword("pc-pass-123", saltHex: "00112233445566778899aabbccddeeff")
+        let pcAccount = ParrotAccount(
+            id: "parrot_pc_001",
+            name: "Desktop User",
+            email: "@desktop",
+            handle: "@desktop",
+            avatar: "DU",
+            photoUrl: "",
+            provider: "parrot",
+            accent: "#8B5CF6",
+            passwordHash: pcHashed.hash,
+            passwordSalt: pcHashed.salt,
+            hasPassword: true,
+            createdAt: 1_700_000_000_000,
+            lastUsedAt: 1_700_000_000_000,
+            syncedFromPC: nil
+        )
+        XCTAssertEqual(store.signInWithPCAccount(pcAccount, password: "wrong"), .failure(.invalidPassword))
+        guard case .success(let signedPC) = store.signInWithPCAccount(pcAccount, password: "pc-pass-123") else {
+            XCTFail("Expected PC account sign-in to succeed")
+            return
+        }
+        XCTAssertEqual(signedPC.syncedFromPC, true)
+        XCTAssertEqual(store.activeAccount.id, "parrot_pc_001")
+
+        // JSON export/import round-trip
+        let exported = try XCTUnwrap(store.exportAccountJSON(id: signedPC.id))
+        let secondStore = AccountStore(baseDirectory: tempDir.appendingPathComponent("second"))
+        guard case .success(let reimported) = secondStore.importAccountJSON(exported, password: "pc-pass-123") else {
+            XCTFail("Expected JSON account import to succeed")
+            return
+        }
+        XCTAssertEqual(reimported.id, "parrot_pc_001")
+    }
 }

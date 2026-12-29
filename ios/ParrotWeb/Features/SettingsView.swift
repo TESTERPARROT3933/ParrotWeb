@@ -23,6 +23,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                accountSection
                 appIconAndDefaultBrowserSection
                 pcSyncSection
                 generalStartupSection
@@ -80,6 +81,26 @@ struct SettingsView: View {
                     if let data = try? await newItem.loadTransferable(type: Data.self) {
                         settings.saveCustomWallpaperData(data)
                         model.showToast("Custom wallpaper applied")
+                    }
+                }
+            }
+        }
+    }
+
+    private var accountSection: some View {
+        let active = model.accountStore.activeAccount
+        return Section("ParrotWeb Account") {
+            NavigationLink {
+                AccountSheet(model: model, store: model.accountStore, sendTabService: model.sendTabService)
+            } label: {
+                HStack(spacing: 12) {
+                    AccountAvatarView(account: active, size: 38)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(active.name)
+                            .font(.subheadline.weight(.semibold))
+                        Text(active.syncedFromPC == true ? "\(active.displaySubtitle) • PC Account" : active.displaySubtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }

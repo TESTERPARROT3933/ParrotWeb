@@ -39,6 +39,9 @@
 		A20000320000000000000001 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000320000000000000001 /* L10n.swift */; };
 		A20000330000000000000001 /* AppIconPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000330000000000000001 /* AppIconPickerView.swift */; };
 		A20000340000000000000001 /* SyncFromPCSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000340000000000000001 /* SyncFromPCSheet.swift */; };
+		A20000360000000000000001 /* BrowserAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000360000000000000001 /* BrowserAccount.swift */; };
+		A20000370000000000000001 /* AccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000370000000000000001 /* AccountStore.swift */; };
+		A20000380000000000000001 /* AccountSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000380000000000000001 /* AccountSheet.swift */; };
 		A20000260000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A30000260000000000000001 /* Assets.xcassets */; };
 		B20000010000000000000001 /* ParrotWebTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000010000000000000001 /* ParrotWebTests.swift */; };
 /* End PBXBuildFile section */
@@ -90,6 +93,9 @@
 		A30000330000000000000001 /* AppIconPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppIconPickerView.swift; sourceTree = "<group>"; };
 		A30000340000000000000001 /* SyncFromPCSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncFromPCSheet.swift; sourceTree = "<group>"; };
 		A30000350000000000000001 /* ParrotWeb.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ParrotWeb.entitlements; sourceTree = "<group>"; };
+		A30000360000000000000001 /* BrowserAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserAccount.swift; sourceTree = "<group>"; };
+		A30000370000000000000001 /* AccountStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountStore.swift; sourceTree = "<group>"; };
+		A30000380000000000000001 /* AccountSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSheet.swift; sourceTree = "<group>"; };
 		B30000000000000000000001 /* ParrotWebTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ParrotWebTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B30000010000000000000001 /* ParrotWebTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParrotWebTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -152,6 +158,7 @@
 				A30000050000000000000001 /* ThemePalette.swift */,
 				A30000310000000000000001 /* AppIconCatalog.swift */,
 				A30000320000000000000001 /* L10n.swift */,
+				A30000360000000000000001 /* BrowserAccount.swift */,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -161,6 +168,7 @@
 			children = (
 				A30000060000000000000001 /* PersistenceStore.swift */,
 				A30000070000000000000001 /* PasswordVaultStore.swift */,
+				A30000370000000000000001 /* AccountStore.swift */,
 			);
 			path = Storage;
 			sourceTree = "<group>";
@@ -205,6 +213,7 @@
 				A30000290000000000000001 /* SendTabSheet.swift */,
 				A30000330000000000000001 /* AppIconPickerView.swift */,
 				A30000340000000000000001 /* SyncFromPCSheet.swift */,
+				A30000380000000000000001 /* AccountSheet.swift */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -369,6 +378,9 @@
 				A20000320000000000000001 /* L10n.swift in Sources */,
 				A20000330000000000000001 /* AppIconPickerView.swift in Sources */,
 				A20000340000000000000001 /* SyncFromPCSheet.swift in Sources */,
+				A20000360000000000000001 /* BrowserAccount.swift in Sources */,
+				A20000370000000000000001 /* AccountStore.swift in Sources */,
+				A20000380000000000000001 /* AccountSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

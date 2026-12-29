@@ -83,6 +83,11 @@ struct BrowserRootView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
+
+            if model.accountStore.isActiveAccountLocked {
+                AccountLockOverlayView(store: model.accountStore)
+                    .transition(.opacity)
+            }
         }
         .statusBarHidden(model.isFullscreenChromeHidden)
         .animation(settings.reducedMotion ? nil : .easeInOut(duration: 0.2), value: model.toastMessage)
@@ -260,6 +265,8 @@ struct BrowserRootView: View {
             PageToolsMenuSheet(model: model, settings: settings)
         case .sendTab:
             SendTabSheet(model: model, service: model.sendTabService)
+        case .account:
+            AccountSheet(model: model, store: model.accountStore, sendTabService: model.sendTabService)
         case .oauthPopup(let url):
             OAuthPopupSheet(url: url, dataStore: model.dataStore(for: model.activeMode))
         }
