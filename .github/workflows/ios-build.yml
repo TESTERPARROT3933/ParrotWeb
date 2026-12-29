@@ -14,7 +14,7 @@ on:
 jobs:
   build-and-test:
     name: Test & Build ParrotWeb.ipa
-    runs-on: macos-15
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout repository
