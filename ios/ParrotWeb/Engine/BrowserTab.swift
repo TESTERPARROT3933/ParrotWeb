@@ -35,7 +35,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     let webView: WKWebView
     private var observations: [NSKeyValueObservation] = []
     private weak var refreshControl: UIRefreshControl?
-    private var lastScrollOffsetY: CGFloat = 0
+    private var dragStartOffsetY: CGFloat = 0
+    private var isUserActivelyDragging: Bool = false
     private var lastTouchedImageURL: URL?
     private var lastTouchedImageAt: Date = .distantPast
 
@@ -194,28 +195,56 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         }
     }
 
+    nonisolated func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        let startY = scrollView.contentOffset.y
+        Task { @MainActor in
+            self.dragStartOffsetY = startY
+            self.isUserActivelyDragging = true
+        }
+    }
+
+    nonisolated func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate {
+            Task { @MainActor in
+                self.isUserActivelyDragging = false
+            }
+        }
+    }
+
+    nonisolated func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        Task { @MainActor in
+            self.isUserActivelyDragging = false
+        }
+    }
+
     nonisolated func scrollViewDidScroll(_ scrollView: UIScrollView) {
         let offsetY = scrollView.contentOffset.y
         let contentHeight = scrollView.contentSize.height
         let frameHeight = scrollView.bounds.height
-        let isDragging = scrollView.isDragging || scrollView.isDecelerating
+        let isDragging = scrollView.isDragging
+        let isZooming = scrollView.isZooming || scrollView.isZoomBouncing
+        let translation = scrollView.panGestureRecognizer.translation(in: scrollView)
         Task { @MainActor in
             guard self.url != nil, contentHeight > frameHeight + 80 else {
                 if self.isChromeCollapsed { self.isChromeCollapsed = false }
-                self.lastScrollOffsetY = offsetY
                 return
             }
-            let delta = offsetY - self.lastScrollOffsetY
-            if offsetY <= 10 {
+            if offsetY <= 8 {
                 if self.isChromeCollapsed { self.isChromeCollapsed = false }
-            } else if isDragging {
-                if delta > 14 && offsetY > 44 && !self.isChromeCollapsed {
-                    self.isChromeCollapsed = true
-                } else if delta < -14 && self.isChromeCollapsed {
-                    self.isChromeCollapsed = false
-                }
+                return
             }
-            self.lastScrollOffsetY = offsetY
+            // Only react to an intentional vertical scroll drag — never taps, presses, or pinch-zooms.
+            guard self.isUserActivelyDragging, isDragging, !isZooming else { return }
+            guard abs(translation.y) > 28, abs(translation.y) > abs(translation.x) * 1.4 else { return }
+
+            let dragDelta = offsetY - self.dragStartOffsetY
+            if dragDelta > 40 && offsetY > 56 && !self.isChromeCollapsed {
+                self.isChromeCollapsed = true
+                self.dragStartOffsetY = offsetY
+            } else if dragDelta < -32 && self.isChromeCollapsed {
+                self.isChromeCollapsed = false
+                self.dragStartOffsetY = offsetY
+            }
         }
     }
 
