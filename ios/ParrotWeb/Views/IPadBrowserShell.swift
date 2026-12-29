@@ -30,8 +30,8 @@ struct IPadBrowserShell: View {
             VStack(spacing: 0) {
                 if settings.tabBarStyle == .horizontal {
                     horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
-                        .frame(height: max(0, 38 * (1 - progress)))
-                        .offset(y: -38 * progress)
+                        .frame(height: max(0, 34 * (1 - progress)))
+                        .offset(y: -34 * progress)
                         .opacity(tabBarOpacity)
                         .clipped()
                 }
@@ -47,7 +47,7 @@ struct IPadBrowserShell: View {
                             .allowsHitTesting(progress >= 0.5)
                     }
                 }
-                .frame(height: 50 - (26 * progress))
+                .frame(height: 44 - (22 * progress))
                 .clipped()
             }
             .clipped()
@@ -68,6 +68,7 @@ struct IPadBrowserShell: View {
                 }
 
                 webWorkspaceArea(modeTint: modeTint)
+                    .ignoresSafeArea(.container, edges: .bottom)
 
                 if !isCollapsed && model.isSidePanelOpen {
                     Divider()

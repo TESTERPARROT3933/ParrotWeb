@@ -64,7 +64,7 @@ struct WebPaneView: View {
             } else {
                 WebViewRepresentable(tab: tab)
                     .id("web-\(tab.id.uuidString)")
-                    .ignoresSafeArea(.container, edges: model.isFullscreenChromeHidden ? [.top, .bottom] : [])
+                    .ignoresSafeArea(.container, edges: model.isFullscreenChromeHidden ? [.top, .bottom] : [.bottom])
             }
 
             if isPrimary && model.isFindBarVisible && tab.url != nil {
