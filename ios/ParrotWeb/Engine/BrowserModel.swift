@@ -38,6 +38,7 @@ final class BrowserModel: ObservableObject {
 
     @Published var activeSheet: AppSheet?
     @Published var activePopupWebView: WKWebView?
+    @Published var tappedImage: TappedImageInfo?
     @Published var jsAlert: JSAlertRequest?
     @Published var permissionPrompt: PermissionPromptRequest?
     @Published var shareItems: [Any]?
@@ -259,6 +260,9 @@ final class BrowserModel: ObservableObject {
         tab.onContextAction = { [weak self] action in
             self?.handleContextMenuAction(action)
         }
+        tab.onImageTapped = { [weak self] info in
+            self?.tappedImage = info
+        }
 
         return tab
     }
@@ -434,7 +438,7 @@ final class BrowserModel: ObservableObject {
         }
     }
 
-    private func handleContextMenuAction(_ action: ContextMenuAction) {
+    func handleContextMenuAction(_ action: ContextMenuAction) {
         switch action {
         case .openInNewTab(let url):
             _ = createTab(mode: activeMode, url: url, select: true)

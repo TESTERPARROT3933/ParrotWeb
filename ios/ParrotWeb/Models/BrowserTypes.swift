@@ -514,6 +514,12 @@ struct PermissionPromptRequest: Identifiable {
     let onDecision: (Bool) -> Void
 }
 
+struct TappedImageInfo: Identifiable, Equatable {
+    let id = UUID()
+    let url: URL
+    let alt: String
+}
+
 enum ContextMenuAction {
     case openInNewTab(URL)
     case openInIncognito(URL)

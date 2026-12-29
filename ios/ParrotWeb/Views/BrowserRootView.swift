@@ -174,6 +174,39 @@ struct BrowserRootView: View {
         } message: { req in
             Text("\(req.host) wants to access your \(req.mediaDescription).")
         }
+        .confirmationDialog(
+            model.tappedImage?.alt.isEmpty == false ? (model.tappedImage?.alt ?? "Image") : (model.tappedImage?.url.host ?? "Image"),
+            isPresented: Binding(
+                get: { model.tappedImage != nil },
+                set: { if !$0 { model.tappedImage = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: model.tappedImage
+        ) { info in
+            Button("Open Image in New Tab") {
+                model.handleContextMenuAction(.openInNewTab(info.url))
+                model.tappedImage = nil
+            }
+            Button("Save Image to Photos") {
+                model.handleContextMenuAction(.saveImage(info.url))
+                model.tappedImage = nil
+            }
+            Button("Copy Image Address") {
+                model.handleContextMenuAction(.copyLink(info.url))
+                model.tappedImage = nil
+            }
+            Button("Share Image Link") {
+                model.handleContextMenuAction(.shareURL(info.url))
+                model.tappedImage = nil
+            }
+            Button("Create QR Code") {
+                model.handleContextMenuAction(.createQRCode(info.url, info.alt.isEmpty ? (info.url.host ?? "Image") : info.alt))
+                model.tappedImage = nil
+            }
+            Button("Cancel", role: .cancel) {
+                model.tappedImage = nil
+            }
+        }
     }
 
     @ViewBuilder

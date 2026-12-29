@@ -35,7 +35,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     let webView: WKWebView
     private var observations: [NSKeyValueObservation] = []
     private weak var refreshControl: UIRefreshControl?
-    private var dragStartOffsetY: CGFloat = 0
+    private var lastScrollOffsetY: CGFloat = 0
     private var isUserActivelyDragging: Bool = false
     private var lastTouchedImageURL: URL?
     private var lastTouchedImageAt: Date = .distantPast
@@ -45,6 +45,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     var onOpenPopupWebView: ((WKWebView) -> Void)?
     var onClosePopupWebView: ((WKWebView) -> Void)?
     var onContextAction: ((ContextMenuAction) -> Void)?
+    var onImageTapped: ((TappedImageInfo) -> Void)?
     var onDidCommitNavigation: ((BrowserTab, URL, String) -> Void)?
     var onJSAlert: ((JSAlertRequest) -> Void)?
     var onPermissionPrompt: ((PermissionPromptRequest) -> Void)?
@@ -162,6 +163,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     @objc private func handlePullToRefresh() {
+        let scrollView = webView.scrollView
+        if scrollView.zoomScale != scrollView.minimumZoomScale {
+            scrollView.setZoomScale(scrollView.minimumZoomScale, animated: true)
+        }
         reload()
     }
 
@@ -198,7 +203,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     nonisolated func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         let startY = scrollView.contentOffset.y
         Task { @MainActor in
-            self.dragStartOffsetY = startY
+            self.lastScrollOffsetY = startY
             self.isUserActivelyDragging = true
         }
     }
@@ -225,26 +230,50 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         let isZooming = scrollView.isZooming || scrollView.isZoomBouncing
         let translation = scrollView.panGestureRecognizer.translation(in: scrollView)
         Task { @MainActor in
-            guard self.url != nil, contentHeight > frameHeight + 80 else {
+            guard self.url != nil, contentHeight > frameHeight + 40 else {
                 if self.isChromeCollapsed { self.isChromeCollapsed = false }
+                self.lastScrollOffsetY = offsetY
                 return
             }
-            if offsetY <= 8 {
-                if self.isChromeCollapsed { self.isChromeCollapsed = false }
-                return
-            }
-            // Only react to an intentional vertical scroll drag — never taps, presses, or pinch-zooms.
-            guard self.isUserActivelyDragging, isDragging, !isZooming else { return }
-            guard abs(translation.y) > 28, abs(translation.y) > abs(translation.x) * 1.4 else { return }
 
-            let dragDelta = offsetY - self.dragStartOffsetY
-            if dragDelta > 40 && offsetY > 56 && !self.isChromeCollapsed {
-                self.isChromeCollapsed = true
-                self.dragStartOffsetY = offsetY
-            } else if dragDelta < -32 && self.isChromeCollapsed {
-                self.isChromeCollapsed = false
-                self.dragStartOffsetY = offsetY
+            // Always restore when scrolled back to the very top of the page.
+            if offsetY <= 4 {
+                if self.isChromeCollapsed { self.isChromeCollapsed = false }
+                self.lastScrollOffsetY = offsetY
+                return
             }
+
+            // Ignore bottom overscroll bounce so the toolbar never flickers at page bottom.
+            let maxOffsetY = max(0, contentHeight - frameHeight)
+            if offsetY >= maxOffsetY - 4 {
+                self.lastScrollOffsetY = offsetY
+                return
+            }
+
+            // Only react to an intentional vertical scroll drag — never taps, presses, or pinch-zooms.
+            guard self.isUserActivelyDragging, isDragging, !isZooming else {
+                self.lastScrollOffsetY = offsetY
+                return
+            }
+            guard abs(translation.y) > abs(translation.x) * 1.25 else {
+                self.lastScrollOffsetY = offsetY
+                return
+            }
+
+            let delta = offsetY - self.lastScrollOffsetY
+            // Ignore tiny scroll jitter (< 5pt delta).
+            guard abs(delta) >= 5 else { return }
+
+            if delta > 0 && offsetY > 24 {
+                if !self.isChromeCollapsed {
+                    self.isChromeCollapsed = true
+                }
+            } else if delta < 0 {
+                if self.isChromeCollapsed {
+                    self.isChromeCollapsed = false
+                }
+            }
+            self.lastScrollOffsetY = offsetY
         }
     }
 
@@ -499,6 +528,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                     self.lastTouchedImageURL = nil
                 }
             }
+        } else if type == "imageTapped", let urlString = body["url"] as? String, let parsed = URL(string: urlString) {
+            let alt = (body["alt"] as? String) ?? ""
+            Task { @MainActor in
+                self.onImageTapped?(TappedImageInfo(url: parsed, alt: alt))
+            }
         }
     }
 
@@ -577,6 +611,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task { @MainActor in
+            self.refreshControl?.endRefreshing()
             self.inspectServerTrust()
             let host = webView.url?.host
             if let settings = self.onRequestSettings?() {
@@ -592,6 +627,18 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             }
             self.refreshFavicon()
             self.captureSnapshot()
+        }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        Task { @MainActor in
+            self.refreshControl?.endRefreshing()
+        }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        Task { @MainActor in
+            self.refreshControl?.endRefreshing()
         }
     }
 

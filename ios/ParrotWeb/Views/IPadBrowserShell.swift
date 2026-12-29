@@ -16,46 +16,61 @@ struct IPadBrowserShell: View {
         let modeTint = ThemePalette.modeTint(for: mode, accent: settings.accentColor)
         let chromeBg = ThemePalette.chromeBackground(for: mode, colorScheme: colorScheme, highContrast: settings.highContrast)
 
-        ZStack(alignment: .top) {
+        VStack(spacing: 0) {
+            // Top toolbar container pinned strictly inside safeAreaLayoutGuide with clipsToBounds (.clipped())
+            // so the tab strip NEVER overlaps the iPadOS status bar clock/battery mid-animation.
             VStack(spacing: 0) {
-                if !isCollapsed {
-                    if settings.tabBarStyle == .horizontal {
-                        horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
-                    }
+                if settings.tabBarStyle == .horizontal {
+                    horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
+                        .opacity(isCollapsed ? 0 : 1)
+                        .animation(settings.reducedMotion ? nil : .easeOut(duration: 0.14), value: isCollapsed)
+                        .offset(y: isCollapsed ? -36 : 0)
+                        .frame(height: isCollapsed ? 0 : nil, alignment: .bottom)
+                        .clipped()
+                }
 
+                if isCollapsed, let tab = model.activeTab {
+                    collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                } else {
                     topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                }
-
-                if let tab = model.activeTab, tab.isLoading {
-                    ProgressView(value: tab.estimatedProgress)
-                        .progressViewStyle(.linear)
-                        .tint(modeTint)
-                        .frame(height: 2)
-                }
-
-                HStack(spacing: 0) {
-                    if !isCollapsed && settings.tabBarStyle == .sidebar && model.isSidebarVisible {
-                        verticalSidebar(modeTint: modeTint, chromeBg: chromeBg)
-                            .frame(width: 248)
-                        Divider()
-                    }
-
-                    webWorkspaceArea(modeTint: modeTint)
-
-                    if !isCollapsed && model.isSidePanelOpen {
-                        Divider()
-                        SidePanelView(model: model)
-                            .frame(width: 312)
-                    }
+                        .transition(.opacity)
                 }
             }
+            .background(chromeBg)
+            .clipped()
+            .animation(settings.reducedMotion ? nil : .easeInOut(duration: 0.24), value: isCollapsed)
 
-            if isCollapsed, let tab = model.activeTab {
-                collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
+            if let tab = model.activeTab, tab.isLoading {
+                ProgressView(value: tab.estimatedProgress)
+                    .progressViewStyle(.linear)
+                    .tint(modeTint)
+                    .frame(height: 2)
+            }
+
+            HStack(spacing: 0) {
+                if !isCollapsed && settings.tabBarStyle == .sidebar && model.isSidebarVisible {
+                    verticalSidebar(modeTint: modeTint, chromeBg: chromeBg)
+                        .frame(width: 248)
+                    Divider()
+                }
+
+                webWorkspaceArea(modeTint: modeTint)
+
+                if !isCollapsed && model.isSidePanelOpen {
+                    Divider()
+                    SidePanelView(model: model)
+                        .frame(width: 312)
+                }
             }
         }
         .background(chromeBg.ignoresSafeArea())
-        .animation(settings.reducedMotion ? nil : .easeInOut(duration: 0.22), value: isCollapsed)
+        .onChange(of: isOmniboxFocused) { _, focused in
+            if focused {
+                model.isFullscreenChromeHidden = false
+                model.activeTab?.expandChrome()
+            }
+        }
         .onChange(of: model.shouldFocusOmnibox) { _, shouldFocus in
             if shouldFocus {
                 model.isFullscreenChromeHidden = false
@@ -66,30 +81,35 @@ struct IPadBrowserShell: View {
         }
     }
 
-    // MARK: - Safari-Style Status-Bar-Inline Collapsed Domain Pill
+    // MARK: - Firefox-Style Safe-Area Collapsed Domain Pill
 
-    private func collapsedDomainBar(tab: BrowserTab, mode: BrowsingMode, modeTint: Color) -> some View {
-        Button {
-            model.isFullscreenChromeHidden = false
-            tab.expandChrome()
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(tab.isSecure ? Color.secondary : Color.orange)
-                Text(URLResolver.displayHost(for: tab.url))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.primary.opacity(0.92))
-                    .lineLimit(1)
-                    .environment(\.layoutDirection, .leftToRight)
+    private func collapsedDomainBar(tab: BrowserTab, mode: BrowsingMode, modeTint: Color, chromeBg: Color) -> some View {
+        HStack {
+            Spacer()
+            Button {
+                model.isFullscreenChromeHidden = false
+                tab.expandChrome()
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(tab.isSecure ? Color.secondary : Color.orange)
+                    Text(URLResolver.displayHost(for: tab.url))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary.opacity(0.92))
+                        .lineLimit(1)
+                        .environment(\.layoutDirection, .leftToRight)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5))
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 3)
-            .background(.ultraThinMaterial, in: Capsule())
+            .buttonStyle(.plain)
+            Spacer()
         }
-        .buttonStyle(.plain)
-        .padding(.top, 2)
-        .ignoresSafeArea(.container, edges: .top)
+        .padding(.vertical, 4)
+        .background(chromeBg)
     }
 
     // MARK: - Top Omnibox Bar

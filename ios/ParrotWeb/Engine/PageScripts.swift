@@ -57,6 +57,34 @@ enum PageScripts {
       }
       document.addEventListener('touchstart', reportContextImage, { capture: true, passive: true });
       document.addEventListener('contextmenu', reportContextImage, { capture: true, passive: true });
+
+      document.addEventListener('click', function(ev) {
+        try {
+          var el = ev.target;
+          var img = null;
+          for (var i = 0; i < 3 && el; i++) {
+            if (el.tagName === 'IMG') { img = el; break; }
+            if (el.tagName === 'PICTURE') { img = el.querySelector('img'); break; }
+            el = el.parentElement;
+          }
+          if (!img) return;
+          var src = img.currentSrc || img.src || '';
+          if (!/^https?:/i.test(src)) return;
+          var rect = img.getBoundingClientRect();
+          if (rect.width < 64 || rect.height < 64) return;
+          if (img.closest('button, [role="button"], input, nav, header')) return;
+          var anchor = img.closest('a[href]');
+          if (anchor) {
+            var href = anchor.getAttribute('href') || '';
+            if (!/\.(png|jpe?g|webp|gif|avif|bmp)(\?|$)/i.test(href)) return;
+          }
+          window.webkit.messageHandlers.parrotBridge.postMessage({
+            type: 'imageTapped',
+            url: src,
+            alt: (img.alt || '').slice(0, 120)
+          });
+        } catch (e) {}
+      }, { capture: false, passive: true });
     })();
     """
 
