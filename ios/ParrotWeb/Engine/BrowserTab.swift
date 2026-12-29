@@ -347,7 +347,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     func captureSnapshot() {
         guard webView.bounds.width > 0, webView.bounds.height > 0 else { return }
         let config = WKSnapshotConfiguration()
-        config.snapshotWidth = 320
+        config.snapshotWidth = 640
         webView.takeSnapshot(with: config) { [weak self] image, _ in
             Task { @MainActor in
                 if let image {

@@ -226,8 +226,7 @@ struct IPhoneBrowserShell: View {
                 }
 
                 Button {
-                    model.activeTab?.captureSnapshot()
-                    model.activeSheet = .tabSwitcher
+                    model.openTabSwitcher()
                 } label: {
                     ZStack {
                         RoundedRectangle(cornerRadius: 5)

@@ -286,8 +286,7 @@ struct IPadBrowserShell: View {
                 }
 
                 Button {
-                    model.activeTab?.captureSnapshot()
-                    model.activeSheet = .tabSwitcher
+                    model.openTabSwitcher()
                 } label: {
                     Image(systemName: "square.grid.2x2")
                 }

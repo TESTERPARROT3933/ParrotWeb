@@ -94,6 +94,11 @@ struct BrowserRootView: View {
                 .presentationBackground(.ultraThinMaterial)
                 .presentationCornerRadius(28)
         }
+        .fullScreenCover(isPresented: $model.isTabSwitcherPresented) {
+            TabSwitcherView(model: model, settings: settings)
+                .environment(\.layoutDirection, settings.layoutDirection)
+                .tint(settings.accentColor)
+        }
         .confirmationDialog(
             model.tappedImageAlt.isEmpty ? (model.tappedImageURL?.host ?? "Image") : model.tappedImageAlt,
             isPresented: Binding(

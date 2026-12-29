@@ -4,217 +4,337 @@ struct TabSwitcherView: View {
     @ObservedObject var model: BrowserModel
     @ObservedObject var settings: BrowserSettings
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
 
-    @State private var selectedModeFilter: BrowsingMode? = nil
+    @State private var selectedMode: BrowsingMode = .normal
     @State private var searchQuery: String = ""
-    @State private var showingNewWorkspace: Bool = false
-    @State private var newWorkspaceName: String = ""
+    @State private var isSearching: Bool = false
+    @State private var confirmCloseAll: Bool = false
+
+    private var columns: [GridItem] {
+        let count = horizontalSizeClass == .regular ? 4 : 2
+        return Array(repeating: GridItem(.flexible(), spacing: 14), count: count)
+    }
 
     private var filteredTabs: [BrowserTab] {
         model.tabs.filter { tab in
-            if let filter = selectedModeFilter, tab.mode != filter {
-                return false
-            }
+            guard tab.mode == selectedMode else { return false }
             if !searchQuery.isEmpty {
                 let q = searchQuery.lowercased()
-                let titleMatch = tab.title.lowercased().contains(q)
-                let urlMatch = (tab.url?.absoluteString.lowercased().contains(q) ?? false)
-                return titleMatch || urlMatch
+                return tab.title.lowercased().contains(q)
+                    || (tab.url?.absoluteString.lowercased().contains(q) ?? false)
             }
             return true
         }
     }
 
+    private var normalTabCount: Int {
+        model.tabs.filter { $0.mode == .normal }.count
+    }
+
+    private var activeAccent: Color {
+        ThemePalette.modeTint(for: selectedMode, accent: settings.accentColor)
+    }
+
     var body: some View {
-        NavigationStack {
+        ZStack {
+            // Deep adaptive Liquid Glass backdrop
+            backdropColor
+                .ignoresSafeArea()
+
             VStack(spacing: 0) {
-                // Clean mode segmented filter
-                Picker("Mode", selection: $selectedModeFilter) {
-                    Text("All").tag(BrowsingMode?.none)
-                    ForEach(BrowsingMode.allCases) { mode in
-                        Text(mode.shortTitle).tag(BrowsingMode?.some(mode))
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 6)
+                topBar
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 14)
 
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 168), spacing: 16)], spacing: 16) {
-                        ForEach(filteredTabs) { tab in
-                            tabCard(tab)
+                if isSearching {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(.secondary)
+                        TextField("Search tabs", text: $searchQuery)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        if !searchQuery.isEmpty {
+                            Button { searchQuery = "" } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .padding(16)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .liquidGlassCapsule(tint: activeAccent, tintOpacity: 0.06)
+                    .frame(maxWidth: 420)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
 
-                    if !model.recentlyClosed.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Recently Closed")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 16)
+                if filteredTabs.isEmpty {
+                    Spacer()
+                    emptyState
+                    Spacer()
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns: columns, spacing: 16) {
+                            ForEach(filteredTabs) { tab in
+                                tabCard(tab)
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.top, 4)
+                        .padding(.bottom, 32)
+                    }
+                }
 
-                            ForEach(model.recentlyClosed.prefix(5)) { record in
-                                Button {
-                                    if let url = URL(string: record.urlString) {
-                                        _ = model.createTab(mode: record.mode, url: url, select: true)
-                                        dismiss()
-                                    }
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        FaviconView(url: URL(string: record.urlString), fallbackSymbol: "clock.arrow.circlepath", size: 16)
-                                        VStack(alignment: .leading, spacing: 1) {
-                                            Text(record.title)
-                                                .font(.subheadline)
-                                                .lineLimit(1)
-                                            Text(URLResolver.displayHost(for: URL(string: record.urlString)))
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
-                                        }
-                                        Spacer()
-                                    }
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 6)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.bottom, 24)
-                    }
-                }
-            }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .searchable(text: $searchQuery, prompt: "Search tabs")
-            .navigationTitle("\(filteredTabs.count) Tabs")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Section("New Tab") {
-                            Button {
-                                _ = model.createTab(mode: .normal, url: nil, select: true)
-                                dismiss()
-                            } label: {
-                                Label("Normal Tab", systemImage: BrowsingMode.normal.sfSymbol)
-                            }
-                            Button {
-                                _ = model.createTab(mode: .incognito, url: nil, select: true)
-                                dismiss()
-                            } label: {
-                                Label("Incognito Tab", systemImage: BrowsingMode.incognito.sfSymbol)
-                            }
-                            Button {
-                                _ = model.createTab(mode: .parrotMax, url: nil, select: true)
-                                dismiss()
-                            } label: {
-                                Label("Parrot Mode Tab", systemImage: BrowsingMode.parrotMax.sfSymbol)
-                            }
-                        }
-                        Section("Workspaces") {
-                            ForEach(model.workspaces) { ws in
-                                Button {
-                                    model.switchWorkspace(ws)
-                                } label: {
-                                    Label(ws.name, systemImage: ws.id == model.activeWorkspaceID ? "checkmark" : ws.sfSymbol)
-                                }
-                            }
-                            Button {
-                                showingNewWorkspace = true
-                            } label: {
-                                Label("New Workspace", systemImage: "folder.badge.plus")
-                            }
-                        }
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
-            }
-            .alert("New Workspace", isPresented: $showingNewWorkspace) {
-                TextField("Workspace name", text: $newWorkspaceName)
-                Button("Cancel", role: .cancel) { newWorkspaceName = "" }
-                Button("Create") {
-                    model.createWorkspace(name: newWorkspaceName)
-                    newWorkspaceName = ""
+                if !model.recentlyClosed.isEmpty && selectedMode == .normal {
+                    recentlyClosedStrip
                 }
             }
         }
+        .onAppear {
+            selectedMode = model.activeMode
+            model.activeTab?.captureSnapshot()
+        }
+        .confirmationDialog(
+            "Close all \(selectedMode.title) tabs?",
+            isPresented: $confirmCloseAll,
+            titleVisibility: .visible
+        ) {
+            Button("Close All \(filteredTabs.count) Tabs", role: .destructive) {
+                model.closeAllTabs(in: selectedMode)
+            }
+            if !model.recentlyClosed.isEmpty {
+                Button("Reopen Last Closed Tab") {
+                    model.reopenLastClosedTab()
+                    dismiss()
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
     }
+
+    private var backdropColor: Color {
+        switch selectedMode {
+        case .normal:
+            return colorScheme == .dark ? Color(hex: "#15141A") : Color(hex: "#EEF1F5")
+        case .incognito:
+            return Color(hex: "#161124")
+        case .parrotMax:
+            return Color(hex: "#0A1914")
+        }
+    }
+
+    // MARK: - Top Bar (Trash | Mode Pill | Search + New Tab + Done)
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            // Left: Close All / Trash button
+            Button {
+                confirmCloseAll = true
+            } label: {
+                Image(systemName: "trash")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .frame(width: 38, height: 38)
+                    .liquidGlassCapsule()
+            }
+            .buttonStyle(.plain)
+            .disabled(filteredTabs.isEmpty && model.recentlyClosed.isEmpty)
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    isSearching.toggle()
+                    if !isSearching { searchQuery = "" }
+                }
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(isSearching ? activeAccent : .primary)
+                    .frame(width: 38, height: 38)
+                    .liquidGlassCapsule(tint: isSearching ? activeAccent : .clear, tintOpacity: isSearching ? 0.14 : 0.04)
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 8)
+
+            // Center: 3-Mode Liquid Glass Switcher Pill
+            HStack(spacing: 4) {
+                modePillSegment(
+                    mode: .normal,
+                    label: nil,
+                    countBadge: normalTabCount
+                )
+                modePillSegment(
+                    mode: .incognito,
+                    label: "Private",
+                    countBadge: nil
+                )
+                modePillSegment(
+                    mode: .parrotMax,
+                    label: "Parrot",
+                    countBadge: nil
+                )
+            }
+            .padding(4)
+            .liquidGlassCapsule(tint: activeAccent, tintOpacity: 0.05)
+
+            Spacer(minLength: 8)
+
+            // Right: New Tab (+) and Done (Checkmark)
+            Button {
+                _ = model.createTab(mode: selectedMode, url: nil, select: true)
+                dismiss()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 38, height: 38)
+                    .liquidGlassCapsule()
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 38, height: 38)
+                    .background(activeAccent, in: Circle())
+                    .shadow(color: activeAccent.opacity(0.35), radius: 8, y: 2)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func modePillSegment(mode: BrowsingMode, label: String?, countBadge: Int?) -> some View {
+        let isSelected = selectedMode == mode
+        let tint = ThemePalette.modeTint(for: mode, accent: settings.accentColor)
+        return Button {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                selectedMode = mode
+            }
+        } label: {
+            HStack(spacing: 5) {
+                if let countBadge {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(isSelected ? Color.primary : Color.secondary, lineWidth: 1.4)
+                            .frame(width: 20, height: 18)
+                        Text("\(countBadge)")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                    }
+                } else {
+                    Image(systemName: mode.sfSymbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(isSelected ? tint : .secondary)
+                    if let label {
+                        Text(label)
+                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                            .foregroundStyle(isSelected ? .primary : .secondary)
+                    }
+                }
+            }
+            .frame(minWidth: horizontalSizeClass == .regular ? 88 : 66, minHeight: 30)
+            .padding(.horizontal, 10)
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.1))
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Tab Card (Firefox iPadOS style + Liquid Glass)
 
     private func tabCard(_ tab: BrowserTab) -> some View {
         let isActive = tab.id == model.activeTabID
         let tint = ThemePalette.modeTint(for: tab.mode, accent: settings.accentColor)
 
         return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 7) {
-                FaviconView(
-                    url: tab.url,
-                    explicitImage: tab.faviconImage,
-                    fallbackSymbol: tab.mode.sfSymbol,
-                    size: 15,
-                    allowThirdPartyFallback: tab.mode != .parrotMax
-                )
-                Text(tab.title)
-                    .font(.caption.weight(.semibold))
+            // Card Header: Favicon + Title + Close X
+            HStack(spacing: 8) {
+                if tab.url == nil {
+                    Image("ParrotLogo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                } else {
+                    FaviconView(
+                        url: tab.url,
+                        explicitImage: tab.faviconImage,
+                        fallbackSymbol: tab.mode.sfSymbol,
+                        size: 16,
+                        allowThirdPartyFallback: tab.mode != .parrotMax
+                    )
+                }
+
+                Text(tab.url == nil ? "Start Page" : tab.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
+
                 Spacer(minLength: 4)
-                Button { model.closeTab(tab) } label: {
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        model.closeTab(tab)
+                    }
+                } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.secondary)
-                        .padding(4)
-                        .background(Color.primary.opacity(0.06), in: Circle())
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
+            .background(colorScheme == .dark ? Color(hex: "#1F1E25") : Color(uiColor: .secondarySystemGroupedBackground))
 
+            // Card Snapshot Preview (16:10 aspect)
             ZStack {
-                if let img = tab.snapshotImage {
+                if let img = tab.snapshotImage, tab.url != nil {
                     Image(uiImage: img)
                         .resizable()
                         .scaledToFill()
                 } else {
-                    Color(uiColor: .tertiarySystemGroupedBackground)
-                    VStack(spacing: 6) {
-                        if tab.url == nil {
-                            Image("ParrotLogo")
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 30, height: 30)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                        } else {
-                            FaviconView(
-                                url: tab.url,
-                                explicitImage: tab.faviconImage,
-                                fallbackSymbol: tab.mode.sfSymbol,
-                                size: 28,
-                                allowThirdPartyFallback: tab.mode != .parrotMax
-                            )
-                        }
-                        Text(URLResolver.displayHost(for: tab.url).isEmpty ? "Start Page" : URLResolver.displayHost(for: tab.url))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    .padding(8)
+                    newTabMiniPreview(for: tab, tint: tint)
                 }
             }
-            .frame(height: 132)
+            .frame(maxWidth: .infinity)
+            .aspectRatio(16.0 / 10.5, contentMode: .fill)
             .clipped()
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .liquidGlass(cornerRadius: 16, tint: isActive ? tint : .clear, tintOpacity: isActive ? 0.14 : 0.02)
+        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(isActive ? tint : Color.clear, lineWidth: isActive ? 2.2 : 0)
+            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                .strokeBorder(
+                    isActive
+                        ? LinearGradient(
+                            colors: [tint, tint.opacity(0.65), Color.white.opacity(0.7)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        : LinearGradient(
+                            colors: [Color.white.opacity(0.16), Color.white.opacity(0.05)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                    lineWidth: isActive ? 2.6 : 0.8
+                )
         )
+        .shadow(color: isActive ? tint.opacity(0.28) : Color.black.opacity(0.18), radius: isActive ? 12 : 6, y: 3)
+        .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .onTapGesture {
             model.selectTab(tab)
             dismiss()
@@ -223,9 +343,126 @@ struct TabSwitcherView: View {
             Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") { model.togglePin(tab) }
             Button("Send Tab to Device") {
                 model.selectTab(tab)
-                model.activeSheet = .sendTab
+                dismiss()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    model.activeSheet = .sendTab
+                }
+            }
+            if horizontalSizeClass == .regular {
+                Button("Open in Split View") {
+                    model.splitSecondaryTabID = tab.id
+                    model.isSplitViewActive = true
+                    dismiss()
+                }
             }
             Button("Close Tab", role: .destructive) { model.closeTab(tab) }
+        }
+    }
+
+    private func newTabMiniPreview(for tab: BrowserTab, tint: Color) -> some View {
+        ZStack {
+            if tab.mode == .normal, let custom = settings.cachedCustomWallpaper {
+                Image(uiImage: custom)
+                    .resizable()
+                    .scaledToFill()
+                    .overlay(Color.black.opacity(settings.wallpaperDimAmount))
+            } else {
+                LinearGradient(
+                    colors: tab.mode == .normal
+                        ? settings.wallpaperPreset.gradientColors
+                        : (tab.mode == .incognito
+                            ? [Color(hex: "#191326"), Color(hex: "#251A3B")]
+                            : [Color(hex: "#081C15"), Color(hex: "#103528")]),
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+
+            VStack(spacing: 8) {
+                if tab.url == nil {
+                    Image("ParrotLogo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 28, height: 28)
+                        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    HStack(spacing: 6) {
+                        ForEach(settings.quickDials.prefix(4)) { item in
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(Color.white.opacity(0.18))
+                                .frame(width: 24, height: 24)
+                                .overlay(
+                                    FaviconView(url: URL(string: item.urlString), fallbackSymbol: item.sfSymbol, size: 13)
+                                )
+                        }
+                    }
+                } else {
+                    FaviconView(
+                        url: tab.url,
+                        explicitImage: tab.faviconImage,
+                        fallbackSymbol: tab.mode.sfSymbol,
+                        size: 28,
+                        allowThirdPartyFallback: tab.mode != .parrotMax
+                    )
+                    Text(URLResolver.displayHost(for: tab.url))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .lineLimit(1)
+                }
+            }
+            .padding(10)
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: selectedMode.sfSymbol)
+                .font(.system(size: 38, weight: .light))
+                .foregroundStyle(activeAccent)
+            Text("No \(selectedMode.title) Tabs")
+                .font(.headline)
+            Button {
+                _ = model.createTab(mode: selectedMode, url: nil, select: true)
+                dismiss()
+            } label: {
+                Label("New \(selectedMode.shortTitle) Tab", systemImage: "plus")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(activeAccent)
+        }
+    }
+
+    private var recentlyClosedStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                Label("Recently Closed:", systemImage: "clock.arrow.circlepath")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                ForEach(model.recentlyClosed.prefix(5)) { record in
+                    Button {
+                        if let url = URL(string: record.urlString) {
+                            _ = model.createTab(mode: record.mode, url: url, select: true)
+                            dismiss()
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            FaviconView(url: URL(string: record.urlString), fallbackSymbol: "globe", size: 12)
+                            Text(record.title)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .frame(maxWidth: 130, alignment: .leading)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .liquidGlassCapsule()
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
         }
     }
 }

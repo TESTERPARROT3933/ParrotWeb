@@ -35,6 +35,7 @@ final class BrowserModel: ObservableObject {
     @Published var sidePanelTab: SidePanelTab = .notes
     @Published var isFindBarVisible: Bool = false
     @Published var isFullscreenChromeHidden: Bool = false
+    @Published var isTabSwitcherPresented: Bool = false
     @Published var omniboxText: String = ""
     @Published var shouldFocusOmnibox: Bool = false
 
@@ -357,6 +358,18 @@ final class BrowserModel: ObservableObject {
             syncOmniboxFromActiveTab()
         }
         saveSession()
+    }
+
+    func openTabSwitcher() {
+        activeTab?.captureSnapshot()
+        isTabSwitcherPresented = true
+    }
+
+    func closeAllTabs(in mode: BrowsingMode) {
+        let targets = tabs.filter { $0.mode == mode }
+        for tab in targets {
+            closeTab(tab)
+        }
     }
 
     func closeActiveTab() {
