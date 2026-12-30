@@ -284,12 +284,21 @@ final class ParrotWebTests: XCTestCase {
             "https://sso.university.edu/idp/profile/SAML2",
             "https://id.twitch.tv/oauth2/authorize",
             "https://example.com/sign-in",
+            "https://www.instagram.com/accounts/login/",
+            "https://www.instagram.com/accounts/onetap/?next=%2F",
+            "https://www.instagram.com/challenge/",
+            "https://accountscenter.instagram.com/",
+            "https://auth.meta.com/login",
             "about:blank"
         ]
         for raw in authURLs {
             let url = URL(string: raw)!
             XCTAssertTrue(URLResolver.isOAuthURL(url), "Expected OAuth/login URL to be detected: \(raw)")
         }
+
+        // Custom app deep-links (e.g. instagram://) must not trigger the error page overlay
+        XCTAssertTrue(WebLoadError.shouldIgnore(NSError(domain: NSURLErrorDomain, code: NSURLErrorUnsupportedURL)))
+        XCTAssertTrue(WebLoadError.shouldIgnore(NSError(domain: "WebKitErrorDomain", code: 101)))
 
         let normalURLs = [
             "https://en.wikipedia.org/wiki/Swift",

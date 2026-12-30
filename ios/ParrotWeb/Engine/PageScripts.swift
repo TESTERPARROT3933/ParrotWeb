@@ -4,7 +4,8 @@ import WebKit
 enum PageScripts {
     static let trackerObserverJS = """
     (function() {
-      if (/^(accounts\\.google\\.com|accounts\\.youtube\\.com|appleid\\.apple\\.com|login\\.microsoftonline\\.com|login\\.live\\.com)$/i.test(location.hostname)) return;
+      if (/^(accounts\\.google\\.com|accounts\\.youtube\\.com|appleid\\.apple\\.com|login\\.microsoftonline\\.com|login\\.live\\.com|accountscenter\\.instagram\\.com|accountscenter\\.facebook\\.com|auth\\.meta\\.com)$/i.test(location.hostname)) return;
+      if (/(^|\\.)(instagram\\.com|facebook\\.com|meta\\.com)$/i.test(location.hostname) && /^\\/(accounts\\/|login|checkpoint|challenge|dialog\\/oauth)/i.test(location.pathname)) return;
       if (window.__pwTrackerObserverInstalled) return;
       window.__pwTrackerObserverInstalled = true;
       var reported = 0;

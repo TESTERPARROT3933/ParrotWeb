@@ -32,11 +32,12 @@ struct WebLoadError: Equatable, Identifiable {
 
     static func shouldIgnore(_ error: Error) -> Bool {
         let nsError = error as NSError
-        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+        if nsError.domain == NSURLErrorDomain
+            && (nsError.code == NSURLErrorCancelled || nsError.code == NSURLErrorUnsupportedURL) {
             return true
         }
-        // WebKitErrorFrameLoadInterruptedByPolicyChange (102) / WebKitErrorPlugInWillHandleLoad (204)
-        if nsError.domain == "WebKitErrorDomain" && (nsError.code == 102 || nsError.code == 204) {
+        // WebKitErrorCannotShowURL (101) / WebKitErrorFrameLoadInterruptedByPolicyChange (102) / WebKitErrorPlugInWillHandleLoad (204)
+        if nsError.domain == "WebKitErrorDomain" && (nsError.code == 101 || nsError.code == 102 || nsError.code == 204) {
             return true
         }
         return false

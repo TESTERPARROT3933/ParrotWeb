@@ -176,7 +176,10 @@ struct URLResolver {
             "api.twitter.com",
             "login.yahoo.com",
             "id.atlassian.com",
-            "slack.com"
+            "slack.com",
+            "accountscenter.instagram.com",
+            "accountscenter.facebook.com",
+            "auth.meta.com"
         ]
         if exactOrSuffixAuthHosts.contains(where: { host == $0 || host.hasSuffix(".\($0)") }) {
             if host == "slack.com" {
@@ -196,12 +199,14 @@ struct URLResolver {
             }
         }
 
-        // Site-specific login/OAuth paths (GitHub, Facebook, Discord, X/Twitter, Steam, PayPal, etc.)
+        // Site-specific login/OAuth paths (GitHub, Facebook, Instagram, Discord, X/Twitter, Steam, PayPal, etc.)
         let authPathFragments = [
             "/oauth", "/authorize", "/auth/", "/login", "/signin", "/sign-in",
             "/sessions", "/sso", "/saml", "/oidc", "/openid",
             "/connect/authorize", "/dialog/oauth", "/i/flow/login", "/i/oauth",
-            "/protocol/openid-connect"
+            "/protocol/openid-connect",
+            "/accounts/login", "/accounts/onetap", "/accounts/emailsignup",
+            "/accounts/password", "/challenge", "/checkpoint"
         ]
         if authPathFragments.contains(where: { path.contains($0) }) {
             return true

@@ -652,9 +652,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
             if let targetURL = navigationAction.request.url {
                 let scheme = (targetURL.scheme ?? "").lowercased()
-                if scheme == "mailto" || scheme == "tel" || scheme == "sms" {
+                if scheme == "mailto" || scheme == "tel" || scheme == "sms" || scheme == "facetime" {
                     decisionHandler(.cancel, preferences)
                     UIApplication.shared.open(targetURL)
+                    return
+                }
+                // Cancel non-web app deep-link schemes (e.g. instagram://, fb://, itms-apps://, intent://)
+                // so social/login pages stay in ParrotWeb and never trigger NSURLErrorUnsupportedURL (-1002).
+                let allowedWebSchemes: Set<String> = ["http", "https", "about", "data", "blob", "javascript", "file"]
+                if !scheme.isEmpty && !allowedWebSchemes.contains(scheme) {
+                    decisionHandler(.cancel, preferences)
                     return
                 }
 
