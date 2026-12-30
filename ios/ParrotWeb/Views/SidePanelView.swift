@@ -133,7 +133,7 @@ struct SidePanelView: View {
                 TextField("Companion URL", text: $companionURLText)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .keyboardType(.URL)
+                    .keyboardType(.default)
                     .font(.caption)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)

@@ -130,20 +130,21 @@ struct IPhoneBrowserShell: View {
                             model.submitOmnibox(model.omniboxText)
                             isOmniboxFocused = false
                         }
-                } else {
-                    Text(model.omniboxText.isEmpty ? L10n.t("search_or_url", lang: settings.effectiveLanguageCode) : model.omniboxText)
-                        .foregroundStyle(model.omniboxText.isEmpty ? .secondary : .primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .environment(\.layoutDirection, .leftToRight)
-                        .onTapGesture {
-                            isOmniboxFocused = true
-                        }
-                }
 
-                if isOmniboxFocused {
+                    if let currentURL = model.activeTab?.url?.absoluteString, !currentURL.isEmpty {
+                        Button {
+                            UIPasteboard.general.string = currentURL
+                            model.showToast("URL copied")
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 4)
+                                .background(Color.primary.opacity(0.08), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
                     Button {
                         if model.pasteAndGo() {
                             isOmniboxFocused = false
@@ -159,16 +160,6 @@ struct IPhoneBrowserShell: View {
                     .buttonStyle(.plain)
 
                     if !model.omniboxText.isEmpty {
-                        Button {
-                            UIPasteboard.general.string = model.activeTab?.url?.absoluteString ?? model.omniboxText
-                            model.showToast("Link copied")
-                        } label: {
-                            Image(systemName: "doc.on.doc")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-
                         Button { model.omniboxText = "" } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.secondary)
@@ -176,6 +167,22 @@ struct IPhoneBrowserShell: View {
                         .buttonStyle(.plain)
                     }
                 } else {
+                    Text(
+                        model.activeTab?.url != nil
+                            ? URLResolver.displayHost(for: model.activeTab?.url)
+                            : L10n.t("search_or_url", lang: settings.effectiveLanguageCode)
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(model.activeTab?.url != nil ? .primary : .secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .environment(\.layoutDirection, .leftToRight)
+                    .onTapGesture {
+                        model.syncOmniboxFromActiveTab()
+                        isOmniboxFocused = true
+                    }
+
                     Button {
                         if model.activeTab?.isLoading == true {
                             model.activeTab?.stopLoading()
@@ -193,26 +200,15 @@ struct IPhoneBrowserShell: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .contentShape(Capsule())
-            .liquidGlassCapsule(
-                tint: isOmniboxFocused ? modeTint : .clear,
-                tintOpacity: isOmniboxFocused ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4,
-                interactive: false
-            )
+            .liquidGlassCapsule(tint: isOmniboxFocused ? modeTint : .clear, tintOpacity: isOmniboxFocused ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4, interactive: false)
             .contextMenu {
-                if let urlString = model.activeTab?.url?.absoluteString, !urlString.isEmpty {
-                    Button {
-                        UIPasteboard.general.string = urlString
-                        model.showToast("Link copied")
-                    } label: {
-                        Label("Copy Link", systemImage: "doc.on.doc")
-                    }
-                }
-                Button {
-                    _ = model.pasteAndGo()
-                } label: {
-                    Label("Paste and Go", systemImage: "doc.on.clipboard")
-                }
                 if let url = model.activeTab?.url {
+                    Button {
+                        UIPasteboard.general.string = url.absoluteString
+                        model.showToast("URL copied")
+                    } label: {
+                        Label("Copy URL", systemImage: "doc.on.doc")
+                    }
                     Button {
                         model.shareItems = [url]
                     } label: {
@@ -223,12 +219,23 @@ struct IPhoneBrowserShell: View {
                     } label: {
                         Label("Send Tab to Device", systemImage: "paperplane")
                     }
+                    Button {
+                        model.activeSheet = .qrGenerator(url: url.absoluteString, title: model.activeTab?.title ?? url.host ?? "Link")
+                    } label: {
+                        Label("Create QR Code", systemImage: "qrcode")
+                    }
+                    Divider()
+                }
+                Button {
+                    _ = model.pasteAndGo()
+                } label: {
+                    Label("Paste and Go", systemImage: "doc.on.clipboard")
                 }
             }
             .simultaneousGesture(
-                DragGesture(minimumDistance: 36)
+                DragGesture(minimumDistance: 32)
                     .onEnded { value in
-                        if abs(value.translation.width) > abs(value.translation.height) * 1.4 {
+                        if !isOmniboxFocused && abs(value.translation.width) > abs(value.translation.height) * 1.4 {
                             let step = value.translation.width < 0 ? 1 : -1
                             model.switchAdjacentTab(step: settings.isRTL ? -step : step)
                         }

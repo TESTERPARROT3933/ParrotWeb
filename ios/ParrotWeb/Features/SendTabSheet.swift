@@ -100,7 +100,7 @@ struct SendTabSheet: View {
                         TextField("IP Address (e.g. 192.168.1.50)", text: $manualHost)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .keyboardType(.URL)
+                            .keyboardType(.default)
                             .environment(\.layoutDirection, .leftToRight)
                         TextField("Port", text: $manualPort)
                             .keyboardType(.numberPad)
