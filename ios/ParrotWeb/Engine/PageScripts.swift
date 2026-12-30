@@ -4,6 +4,7 @@ import WebKit
 enum PageScripts {
     static let trackerObserverJS = """
     (function() {
+      if (/^(accounts\\.google\\.com|accounts\\.youtube\\.com|appleid\\.apple\\.com|login\\.microsoftonline\\.com|login\\.live\\.com)$/i.test(location.hostname)) return;
       if (window.__pwTrackerObserverInstalled) return;
       window.__pwTrackerObserverInstalled = true;
       var reported = 0;

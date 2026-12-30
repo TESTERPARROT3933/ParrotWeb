@@ -7,6 +7,8 @@ struct SyncFromPCSheet: View {
     @State private var importSettings: Bool = true
     @State private var importBookmarks: Bool = true
     @State private var importQuickDials: Bool = true
+    @State private var importHistory: Bool = true
+    @State private var importOpenTabs: Bool = false
     @State private var importAllowlist: Bool = true
     @State private var isSyncingDeviceID: String?
     @State private var statusMessage: String?
@@ -18,15 +20,17 @@ struct SyncFromPCSheet: View {
                 Toggle("Browser Settings (Engine, Theme, Zoom, Language)", isOn: $importSettings)
                 Toggle("Bookmarks", isOn: $importBookmarks)
                 Toggle("Quick Dial Shortcuts", isOn: $importQuickDials)
+                Toggle("Browsing History", isOn: $importHistory)
+                Toggle("Open Tabs", isOn: $importOpenTabs)
                 Toggle("Ad-Blocker Allowlist", isOn: $importAllowlist)
             }
 
-            Section("ParrotWeb PCs on Same Wi-Fi") {
+            Section("Nearby ParrotWeb Devices (Same Wi-Fi)") {
                 if service.allDevices.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("No paired or discovered PCs yet.")
+                        Text("No paired or discovered devices yet.")
                             .font(.subheadline.weight(.medium))
-                        Text("Open ParrotWeb on your PC on the same Wi-Fi, or pair via QR code in Send Tab.")
+                        Text("Open ParrotWeb on your PC, iPad, or iPhone on the same Wi-Fi, or pair via QR code in Send Tab.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -58,7 +62,7 @@ struct SyncFromPCSheet: View {
                                 }
                             }
                         }
-                        .disabled(isSyncingDeviceID != nil || (!importSettings && !importBookmarks && !importQuickDials && !importAllowlist))
+                        .disabled(isSyncingDeviceID != nil || (!importSettings && !importBookmarks && !importQuickDials && !importHistory && !importOpenTabs && !importAllowlist))
                     }
                 }
             }
@@ -79,7 +83,18 @@ struct SyncFromPCSheet: View {
         isSyncingDeviceID = device.id
         statusMessage = nil
         Task {
-            if let snapshot = await service.fetchSettingsSnapshot(from: device) {
+            if let bundle = await service.fetchDeviceExport(from: device) {
+                model.applyDeviceExport(
+                    bundle,
+                    importSettings: importSettings,
+                    importBookmarks: importBookmarks,
+                    importQuickDials: importQuickDials,
+                    importHistory: importHistory,
+                    importOpenTabs: importOpenTabs,
+                    importAllowlist: importAllowlist
+                )
+                statusMessage = "Successfully imported selected items from \(device.name)."
+            } else if let snapshot = await service.fetchSettingsSnapshot(from: device) {
                 model.applyPCSettingsSnapshot(
                     snapshot,
                     importSettings: importSettings,
@@ -87,10 +102,10 @@ struct SyncFromPCSheet: View {
                     importQuickDials: importQuickDials,
                     importAllowlist: importAllowlist
                 )
-                statusMessage = "Successfully imported selected items from \(device.name)."
+                statusMessage = "Successfully imported settings & bookmarks from \(device.name)."
             } else {
-                statusMessage = "Could not fetch settings from \(device.name). Ensure ParrotWeb PC is running and paired with a valid token."
-                model.showToast("PC sync failed")
+                statusMessage = "Could not fetch data from \(device.name). Ensure ParrotWeb is running and paired with a valid token."
+                model.showToast("Device import failed")
             }
             isSyncingDeviceID = nil
         }

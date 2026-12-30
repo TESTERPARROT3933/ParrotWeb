@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct TabSwitcherView: View {
     @ObservedObject var model: BrowserModel
@@ -8,6 +9,13 @@ struct TabSwitcherView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedMode: BrowsingMode = .normal
+    @State private var isShowingSyncedTab: Bool = false
+    @State private var syncedDeviceTabs: [(device: DiscoveredDevice, tabs: [SyncedTabItem])] = []
+    @State private var isLoadingSyncedTabs: Bool = false
+    @State private var draggedTabID: UUID?
+    @State private var showingNewGroupAlert: Bool = false
+    @State private var newGroupName: String = ""
+    @State private var pendingGroupTabID: UUID?
     @State private var searchQuery: String = ""
     @State private var isSearching: Bool = false
     @State private var confirmCloseAll: Bool = false
@@ -78,7 +86,9 @@ struct TabSwitcherView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
-                if filteredTabs.isEmpty {
+                if isShowingSyncedTab {
+                    syncedTabsContent
+                } else if filteredTabs.isEmpty {
                     Spacer()
                     emptyState
                     Spacer()
@@ -126,6 +136,23 @@ struct TabSwitcherView: View {
             selectedMode = model.activeMode
             model.activeTab?.captureSnapshot()
         }
+        .alert("New Tab Group", isPresented: $showingNewGroupAlert) {
+            TextField("Group Name", text: $newGroupName)
+            Button("Cancel", role: .cancel) {
+                pendingGroupTabID = nil
+                newGroupName = ""
+            }
+            Button("Create") {
+                let palette = AccentPreset.allCases
+                let colorHex = palette[model.tabGroups.count % palette.count].hex
+                let created = model.createTabGroup(name: newGroupName, colorHex: colorHex)
+                if let tid = pendingGroupTabID, let target = model.tabs.first(where: { $0.id == tid }) {
+                    model.assignTab(target, toGroup: created.id)
+                }
+                pendingGroupTabID = nil
+                newGroupName = ""
+            }
+        }
         .confirmationDialog(
             "Close all \(selectedMode.title) tabs?",
             isPresented: $confirmCloseAll,
@@ -163,6 +190,7 @@ struct TabSwitcherView: View {
                 modePillSegment(mode: .normal, label: nil, countBadge: normalTabCount)
                 modePillSegment(mode: .incognito, label: "Private", countBadge: nil)
                 modePillSegment(mode: .parrotMax, label: "Parrot", countBadge: nil)
+                syncedPillSegment
             }
             .padding(3)
             .frame(maxWidth: .infinity)
@@ -269,6 +297,7 @@ struct TabSwitcherView: View {
                 modePillSegment(mode: .normal, label: nil, countBadge: normalTabCount)
                 modePillSegment(mode: .incognito, label: "Private", countBadge: nil)
                 modePillSegment(mode: .parrotMax, label: "Parrot", countBadge: nil)
+                syncedPillSegment
             }
             .padding(4)
             .liquidGlassCapsule(tint: activeAccent, tintOpacity: 0.05)
@@ -301,11 +330,167 @@ struct TabSwitcherView: View {
         }
     }
 
+    private var syncedPillSegment: some View {
+        Button {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                isShowingSyncedTab = true
+            }
+            refreshSyncedTabs()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(isShowingSyncedTab ? settings.accentColor : .secondary)
+                Text("Sync")
+                    .font(.system(size: isCompact ? 12 : 13, weight: isShowingSyncedTab ? .semibold : .medium))
+                    .foregroundStyle(isShowingSyncedTab ? .primary : .secondary)
+                    .lineLimit(1)
+            }
+            .frame(minWidth: isCompact ? 0 : 84, maxWidth: isCompact ? .infinity : nil, minHeight: 32)
+            .padding(.horizontal, isCompact ? 6 : 10)
+            .background {
+                if isShowingSyncedTab {
+                    Capsule()
+                        .fill(Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.1))
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func refreshSyncedTabs() {
+        isLoadingSyncedTabs = true
+        Task {
+            var results: [(device: DiscoveredDevice, tabs: [SyncedTabItem])] = []
+            for dev in model.sendTabService.allDevices {
+                if let resp = await model.sendTabService.fetchTabsSnapshot(from: dev),
+                   let tabs = resp.tabs {
+                    results.append((dev, tabs))
+                }
+            }
+            syncedDeviceTabs = results
+            isLoadingSyncedTabs = false
+        }
+    }
+
+    private var syncedTabsContent: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                HStack {
+                    Text("Synced Tabs (Same Wi-Fi)")
+                        .font(.headline)
+                    Spacer()
+                    Button {
+                        refreshSyncedTabs()
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                if isLoadingSyncedTabs {
+                    ProgressView("Checking nearby ParrotWeb devices...")
+                        .padding(.top, 40)
+                } else if syncedDeviceTabs.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "laptopcomputer.and.ipad")
+                            .font(.system(size: 38, weight: .light))
+                            .foregroundStyle(.secondary)
+                        Text("No Synced Tabs Yet")
+                            .font(.headline)
+                        Text("Open ParrotWeb on your PC on the same Wi-Fi (paired via Send Tab) to view and open your PC's live tabs here.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 340)
+                    }
+                    .padding(.top, 48)
+                } else {
+                    ForEach(syncedDeviceTabs, id: \.device.id) { entry in
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Image(systemName: entry.device.sfSymbol)
+                                    .foregroundStyle(settings.accentColor)
+                                Text(entry.device.name)
+                                    .font(.subheadline.weight(.semibold))
+                                Text("(\(entry.tabs.count))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                if !entry.tabs.isEmpty {
+                                    Button("Open All") {
+                                        for t in entry.tabs.prefix(15) {
+                                            if let u = URL(string: t.url) {
+                                                _ = model.createTab(mode: .normal, url: u, select: false)
+                                            }
+                                        }
+                                        dismiss()
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                            }
+
+                            if entry.tabs.isEmpty {
+                                Text("No open web tabs on this device.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(entry.tabs) { t in
+                                    Button {
+                                        if let u = URL(string: t.url) {
+                                            _ = model.createTab(mode: .normal, url: u, select: true)
+                                            dismiss()
+                                        }
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            FaviconView(url: URL(string: t.url), fallbackSymbol: "globe", size: 18)
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(t.title)
+                                                    .font(.subheadline.weight(.medium))
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+                                                Text(t.url)
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                            Spacer()
+                                            if let gName = t.groupName, !gName.isEmpty {
+                                                Text(gName)
+                                                    .font(.caption2.weight(.semibold))
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color(hex: t.groupColor ?? "#3B82F6").opacity(0.2), in: Capsule())
+                                            }
+                                        }
+                                        .padding(10)
+                                        .liquidGlass(cornerRadius: 12, tint: settings.accentColor, tintOpacity: 0.04)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        .padding(14)
+                        .liquidGlass(cornerRadius: 18, tint: settings.accentColor, tintOpacity: 0.05)
+                    }
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
     private func modePillSegment(mode: BrowsingMode, label: String?, countBadge: Int?) -> some View {
-        let isSelected = selectedMode == mode
+        let isSelected = !isShowingSyncedTab && selectedMode == mode
         let tint = ThemePalette.modeTint(for: mode, accent: settings.accentColor)
         return Button {
             withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                isShowingSyncedTab = false
                 selectedMode = mode
             }
         } label: {
@@ -433,7 +618,43 @@ struct TabSwitcherView: View {
             model.selectTab(tab)
             dismiss()
         }
+        .onDrag {
+            draggedTabID = tab.id
+            return NSItemProvider(object: tab.id.uuidString as NSString)
+        }
+        .onDrop(of: [UTType.text], delegate: TabReorderDropDelegate(
+            targetTabID: tab.id,
+            draggedTabID: $draggedTabID,
+            onMove: { fromID, toID in
+                withAnimation(settings.reducedMotion ? nil : .easeInOut(duration: 0.16)) {
+                    model.moveTab(fromID: fromID, toID: toID)
+                }
+            }
+        ))
         .contextMenu {
+            Button {
+                pendingGroupTabID = tab.id
+                newGroupName = ""
+                showingNewGroupAlert = true
+            } label: {
+                Label("Add to New Tab Group", systemImage: "folder.badge.plus")
+            }
+            let workspaceGroups = model.tabGroups.filter { $0.workspaceID == model.activeWorkspaceID }
+            if !workspaceGroups.isEmpty {
+                Menu("Move to Group") {
+                    ForEach(workspaceGroups) { g in
+                        Button(g.name) {
+                            model.assignTab(tab, toGroup: g.id)
+                        }
+                    }
+                }
+            }
+            if tab.groupID != nil {
+                Button("Remove from Group") {
+                    model.assignTab(tab, toGroup: nil)
+                }
+            }
+            Divider()
             Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") { model.togglePin(tab) }
             Button("Send Tab to Device") {
                 model.selectTab(tab)

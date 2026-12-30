@@ -451,4 +451,61 @@ final class ParrotWebTests: XCTestCase {
         }
         XCTAssertEqual(reimported.id, "parrot_pc_001")
     }
+
+    // MARK: - Tab Groups, Tab Dragging, Device Export & Authentic Safari UA
+
+    @MainActor
+    func testTabGroupsDraggingDeviceExportAndSafariUA() {
+        let suiteName = "ParrotWebTabs.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ParrotWebTabs-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let model = BrowserModel(
+            settings: BrowserSettings(defaults: defaults),
+            persistence: PersistenceStore(baseDirectory: tempDir)
+        )
+        let t1 = model.createTab(mode: .normal, url: URL(string: "https://apple.com"), select: false)
+        let t2 = model.createTab(mode: .normal, url: URL(string: "https://swift.org"), select: false)
+
+        // Drag reorder
+        let idxBefore = model.tabs.firstIndex(where: { $0.id == t2.id })!
+        model.moveTab(fromID: t2.id, toID: t1.id)
+        let idxAfter = model.tabs.firstIndex(where: { $0.id == t2.id })!
+        XCTAssertLessThan(idxAfter, idxBefore)
+
+        // Tab Groups
+        let group = model.createTabGroup(name: "Research", colorHex: "#3B82F6")
+        model.assignTab(t1, toGroup: group.id)
+        XCTAssertEqual(model.tabGroup(for: t1)?.name, "Research")
+        model.toggleTabGroupCollapse(id: group.id)
+        XCTAssertEqual(model.tabGroup(for: t1)?.isCollapsed, true)
+        model.deleteTabGroup(id: group.id)
+        XCTAssertNil(t1.groupID)
+
+        // Device Export import
+        let bundle = DeviceExportResponse(
+            ok: true,
+            deviceName: "Office PC",
+            platform: "Windows",
+            snapshot: nil,
+            openTabs: [SyncedTabItem(id: "x1", title: "Rust", url: "https://rust-lang.org")],
+            history: [SyncedHistoryItem(title: "MDN", urlString: "https://developer.mozilla.org", host: "developer.mozilla.org")]
+        )
+        let tabCountBefore = model.tabs.count
+        model.applyDeviceExport(bundle, importSettings: false, importBookmarks: false, importQuickDials: false, importHistory: true, importOpenTabs: true, importAllowlist: false)
+        XCTAssertEqual(model.tabs.count, tabCountBefore + 1)
+        XCTAssertTrue(model.history.contains(where: { $0.urlString == "https://developer.mozilla.org" }))
+
+        // Authentic Safari UA (prevents unsecure browser warnings)
+        let desktopUA = BrowserTab.authenticSafariUserAgent(for: .desktop)
+        XCTAssertTrue(desktopUA.contains("Macintosh"))
+        XCTAssertTrue(desktopUA.contains("Safari/605.1.15"))
+        let mobileUA = BrowserTab.authenticSafariUserAgent(for: .mobile)
+        XCTAssertTrue(mobileUA.contains("iPhone"))
+        XCTAssertTrue(mobileUA.contains("Safari/605.1.15"))
+    }
 }

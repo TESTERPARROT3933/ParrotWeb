@@ -88,7 +88,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         config.preferences.isElementFullscreenEnabled = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
-        config.applicationNameForUserAgent = "Version/18.0 Safari/605.1.15"
+        config.applicationNameForUserAgent = "Version/18.2 Safari/605.1.15"
 
         let userContentController = WKUserContentController()
         userContentController.addUserScript(PageScripts.makeTrackerObserverUserScript())
@@ -103,6 +103,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         userContentController.add(self, name: "parrotBridge")
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        webView.customUserAgent = Self.authenticSafariUserAgent(for: contentMode)
         webView.allowsBackForwardNavigationGestures = true
         webView.isFindInteractionEnabled = true
         webView.pageZoom = zoomLevel
@@ -597,6 +598,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         }
     }
 
+    static func authenticSafariUserAgent(for contentMode: SiteContentMode) -> String {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let useDesktop = (contentMode == .desktop) || (contentMode == .auto && isPad)
+        if useDesktop {
+            return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15"
+        }
+        return "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/605.1.15"
+    }
+
     // MARK: - WKNavigationDelegate
 
     nonisolated func webView(
@@ -622,6 +632,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 preferences.preferredContentMode = .recommended
             }
 
+            let desiredUA = Self.authenticSafariUserAgent(for: effectiveContentMode)
+            if webView.customUserAgent != desiredUA {
+                webView.customUserAgent = desiredUA
+            }
+
             if navigationAction.shouldPerformDownload {
                 decisionHandler(.download, preferences)
                 return
@@ -635,9 +650,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                     return
                 }
 
-                // Never cancel & re-GET non-GET requests (POST login forms, SAML assertions, OAuth callbacks).
+                // Never cancel & re-GET non-GET requests (POST login forms, SAML assertions, OAuth callbacks)
+                // and never rewrite OAuth/SSO URLs so auth state & browser security checks stay 100% intact.
                 let method = (navigationAction.request.httpMethod ?? "GET").uppercased()
-                if method == "GET", navigationAction.targetFrame?.isMainFrame == true {
+                if method == "GET",
+                   navigationAction.targetFrame?.isMainFrame == true,
+                   !URLResolver.isOAuthURL(targetURL) {
                     let httpsOnly = settings?.httpsOnlyEnabled ?? false
                     var sanitized = URLResolver.sanitizeURL(targetURL, mode: self.mode, httpsOnly: httpsOnly)
                     if self.mode == .normal && (settings?.stripTrackingParamsNormalMode ?? false) {

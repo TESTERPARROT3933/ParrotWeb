@@ -71,6 +71,36 @@ struct PCSettingsSnapshotResponse: Codable {
     var snapshot: PCSettingsSnapshot?
 }
 
+struct SyncedTabItem: Codable, Identifiable, Equatable, Hashable {
+    var id: String
+    var title: String
+    var url: String
+    var groupName: String?
+    var groupColor: String?
+}
+
+struct TabsSnapshotResponse: Codable, Equatable {
+    var ok: Bool
+    var deviceName: String?
+    var platform: String?
+    var tabs: [SyncedTabItem]?
+}
+
+struct SyncedHistoryItem: Codable, Equatable {
+    var title: String
+    var urlString: String
+    var host: String?
+}
+
+struct DeviceExportResponse: Codable, Equatable {
+    var ok: Bool
+    var deviceName: String?
+    var platform: String?
+    var snapshot: PCSettingsSnapshot?
+    var openTabs: [SyncedTabItem]?
+    var history: [SyncedHistoryItem]?
+}
+
 struct SendTabBeacon: Codable, Equatable {
     var type: String
     var deviceId: String
@@ -103,6 +133,16 @@ final class SendTabService: ObservableObject {
     private var beaconTimer: Timer?
     private var pollTimer: Timer?
     private let queue = DispatchQueue(label: "com.parrotweb.sendtab.network", qos: .utility)
+    private nonisolated(unsafe) var cachedTabsSnapshotData: Data = Data("{\"ok\":true,\"tabs\":[]}".utf8)
+    private nonisolated(unsafe) var cachedDeviceExportData: Data = Data("{\"ok\":true,\"openTabs\":[],\"history\":[]}".utf8)
+    private let cacheLock = NSLock()
+
+    func updateExportSnapshots(tabsData: Data?, deviceExportData: Data?) {
+        cacheLock.lock()
+        if let tabsData { cachedTabsSnapshotData = tabsData }
+        if let deviceExportData { cachedDeviceExportData = deviceExportData }
+        cacheLock.unlock()
+    }
 
     var allDevices: [DiscoveredDevice] {
         var map: [String: DiscoveredDevice] = [:]
@@ -293,6 +333,52 @@ final class SendTabService: ObservableObject {
         }
     }
 
+    func fetchTabsSnapshot(from device: DiscoveredDevice) async -> TabsSnapshotResponse? {
+        guard let endpoint = URL(string: "http://\(device.host):\(device.port)/tabs-snapshot") else {
+            return nil
+        }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "GET"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if !device.token.isEmpty {
+            request.setValue(device.token, forHTTPHeaderField: "X-Parrot-Token")
+        }
+        request.timeoutInterval = 8
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                return nil
+            }
+            let decoded = try JSONDecoder().decode(TabsSnapshotResponse.self, from: data)
+            return decoded.ok ? decoded : nil
+        } catch {
+            return nil
+        }
+    }
+
+    func fetchDeviceExport(from device: DiscoveredDevice) async -> DeviceExportResponse? {
+        guard let endpoint = URL(string: "http://\(device.host):\(device.port)/device-export") else {
+            return nil
+        }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "GET"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        if !device.token.isEmpty {
+            request.setValue(device.token, forHTTPHeaderField: "X-Parrot-Token")
+        }
+        request.timeoutInterval = 10
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                return nil
+            }
+            let decoded = try JSONDecoder().decode(DeviceExportResponse.self, from: data)
+            return decoded.ok ? decoded : nil
+        } catch {
+            return nil
+        }
+    }
+
     nonisolated static func parsePairingURI(_ raw: String) -> DiscoveredDevice? {
         guard let components = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               components.scheme?.lowercased() == "parrotweb-pair",
@@ -395,6 +481,24 @@ final class SendTabService: ObservableObject {
                 let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(healthData.count)\r\nConnection: close\r\n\r\n"
                 var resp = Data(head.utf8)
                 resp.append(healthData)
+                connection.send(content: resp, completion: .idempotent)
+                return
+            }
+
+            if raw.hasPrefix("GET /tabs-snapshot") || raw.hasPrefix("GET /device-export") {
+                let bodyData: Data
+                if let self {
+                    self.cacheLock.lock()
+                    bodyData = raw.hasPrefix("GET /tabs-snapshot")
+                        ? self.cachedTabsSnapshotData
+                        : self.cachedDeviceExportData
+                    self.cacheLock.unlock()
+                } else {
+                    bodyData = Data("{\"ok\":false}".utf8)
+                }
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: \(bodyData.count)\r\nConnection: close\r\n\r\n"
+                var resp = Data(head.utf8)
+                resp.append(bodyData)
                 connection.send(content: resp, completion: .idempotent)
                 return
             }

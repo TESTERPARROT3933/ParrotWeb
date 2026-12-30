@@ -236,6 +236,151 @@ final class BrowserModel: ObservableObject {
             recentlyClosed: Array(recentlyClosed.prefix(25))
         )
         persistence.saveSession(session)
+        publishLocalDeviceSnapshots()
+    }
+
+    func moveTab(fromID: UUID, toID: UUID) {
+        guard fromID != toID,
+              let fromIdx = tabs.firstIndex(where: { $0.id == fromID }),
+              let toIdx = tabs.firstIndex(where: { $0.id == toID }) else { return }
+        let moved = tabs.remove(at: fromIdx)
+        tabs.insert(moved, at: toIdx)
+        saveSession()
+    }
+
+    @discardableResult
+    func createTabGroup(name: String, colorHex: String) -> TabGroup {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let group = TabGroup(
+            name: clean.isEmpty ? "Group" : String(clean.prefix(40)),
+            colorHex: colorHex.hasPrefix("#") ? colorHex : AccentPreset.blue.hex,
+            isCollapsed: false,
+            workspaceID: activeWorkspaceID
+        )
+        tabGroups.append(group)
+        saveSession()
+        return group
+    }
+
+    func assignTab(_ tab: BrowserTab, toGroup groupID: UUID?) {
+        tab.groupID = groupID
+        saveSession()
+    }
+
+    func toggleTabGroupCollapse(id: UUID) {
+        guard let idx = tabGroups.firstIndex(where: { $0.id == id }) else { return }
+        tabGroups[idx].isCollapsed.toggle()
+        saveSession()
+    }
+
+    func deleteTabGroup(id: UUID) {
+        for tab in tabs where tab.groupID == id {
+            tab.groupID = nil
+        }
+        tabGroups.removeAll { $0.id == id }
+        saveSession()
+    }
+
+    func tabGroup(for tab: BrowserTab) -> TabGroup? {
+        guard let gid = tab.groupID else { return nil }
+        return tabGroups.first(where: { $0.id == gid })
+    }
+
+    func publishLocalDeviceSnapshots() {
+        let openTabs: [SyncedTabItem] = tabs
+            .filter { $0.mode == .normal }
+            .compactMap { tab in
+                guard let urlStr = tab.url?.absoluteString,
+                      urlStr.lowercased().hasPrefix("http://") || urlStr.lowercased().hasPrefix("https://") else {
+                    return nil
+                }
+                let grp = tabGroup(for: tab)
+                return SyncedTabItem(
+                    id: tab.id.uuidString,
+                    title: tab.title,
+                    url: urlStr,
+                    groupName: grp?.name,
+                    groupColor: grp?.colorHex
+                )
+            }
+
+        let tabsResp = TabsSnapshotResponse(
+            ok: true,
+            deviceName: sendTabService.deviceName,
+            platform: sendTabService.devicePlatform,
+            tabs: openTabs
+        )
+        let pcSnapshot = PCSettingsSnapshot(
+            version: 1,
+            searchEngine: settings.searchEngine.rawValue,
+            customSearchTemplate: settings.customSearchTemplate,
+            themeMode: settings.themeMode.rawValue,
+            accentPreset: settings.accentPreset.rawValue,
+            customAccentHex: settings.customAccentHex,
+            adBlockEnabled: settings.adBlockEnabled,
+            adBlockAllowlist: settings.adBlockAllowlist,
+            httpsOnlyEnabled: settings.httpsOnlyEnabled,
+            defaultZoom: settings.defaultZoom,
+            languageCode: settings.languageCode,
+            bookmarks: bookmarks.prefix(300).map {
+                PCSettingsSnapshot.SyncBookmark(title: $0.title, urlString: $0.urlString, folder: $0.folder)
+            },
+            quickDials: settings.quickDials.prefix(30).map {
+                PCSettingsSnapshot.SyncQuickDial(title: $0.title, urlString: $0.urlString, sfSymbol: $0.sfSymbol)
+            }
+        )
+        let histItems = history.prefix(200).map {
+            SyncedHistoryItem(title: $0.title, urlString: $0.urlString, host: $0.host)
+        }
+        let exportResp = DeviceExportResponse(
+            ok: true,
+            deviceName: sendTabService.deviceName,
+            platform: sendTabService.devicePlatform,
+            snapshot: pcSnapshot,
+            openTabs: openTabs,
+            history: histItems
+        )
+        let encoder = JSONEncoder()
+        sendTabService.updateExportSnapshots(
+            tabsData: try? encoder.encode(tabsResp),
+            deviceExportData: try? encoder.encode(exportResp)
+        )
+    }
+
+    func applyDeviceExport(
+        _ bundle: DeviceExportResponse,
+        importSettings: Bool,
+        importBookmarks: Bool,
+        importQuickDials: Bool,
+        importHistory: Bool,
+        importOpenTabs: Bool,
+        importAllowlist: Bool
+    ) {
+        if let snap = bundle.snapshot {
+            applyPCSettingsSnapshot(
+                snap,
+                importSettings: importSettings,
+                importBookmarks: importBookmarks,
+                importQuickDials: importQuickDials,
+                importAllowlist: importAllowlist
+            )
+        }
+        if importHistory, let hist = bundle.history, !hist.isEmpty {
+            let existing = Set(history.map(\.urlString))
+            for item in hist where !existing.contains(item.urlString) {
+                let host = item.host ?? (URL(string: item.urlString)?.host ?? "")
+                history.append(HistoryEntry(title: item.title, urlString: item.urlString, host: host, visitedAt: Date()))
+            }
+            persistence.saveHistory(history)
+        }
+        if importOpenTabs, let openTabs = bundle.openTabs, !openTabs.isEmpty {
+            for t in openTabs.prefix(20) {
+                if let url = URL(string: t.url) {
+                    _ = createTab(mode: .normal, url: url, select: false)
+                }
+            }
+        }
+        showToast("Imported from \(bundle.deviceName ?? "Device")")
     }
 
     // MARK: - Tab Management
