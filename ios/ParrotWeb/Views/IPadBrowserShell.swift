@@ -146,7 +146,7 @@ struct IPadBrowserShell: View {
             }
             if let url = tab.url {
                 Button {
-                    model.activeSheet = .share(url)
+                    model.shareItems = [url]
                 } label: {
                     Label("Share", systemImage: "square.and.arrow.up")
                 }
@@ -343,7 +343,7 @@ struct IPadBrowserShell: View {
                 }
                 if let url = model.activeTab?.url {
                     Button {
-                        model.activeSheet = .share(url)
+                        model.shareItems = [url]
                     } label: {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
