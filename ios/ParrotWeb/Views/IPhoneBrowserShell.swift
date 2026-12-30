@@ -5,12 +5,28 @@ struct IPhoneBrowserShell: View {
     @ObservedObject var settings: BrowserSettings
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var isOmniboxFocused: Bool
+    @State private var isEditingOmnibox: Bool = false
 
     private var collapseProgress: CGFloat {
-        guard let tab = model.activeTab, tab.url != nil, !isOmniboxFocused else { return 0 }
+        guard let tab = model.activeTab, tab.url != nil, !isOmniboxFocused, !isEditingOmnibox else { return 0 }
         if model.isFullscreenChromeHidden { return 1 }
         guard settings.autoCollapseToolbarOnScroll else { return 0 }
         return tab.chromeCollapseProgress
+    }
+
+    private func beginEditingOmnibox() {
+        model.isFullscreenChromeHidden = false
+        model.activeTab?.expandChrome()
+        model.syncOmniboxFromActiveTab()
+        isEditingOmnibox = true
+        DispatchQueue.main.async {
+            isOmniboxFocused = true
+        }
+    }
+
+    private func endEditingOmnibox() {
+        isOmniboxFocused = false
+        isEditingOmnibox = false
     }
 
     var body: some View {
@@ -67,10 +83,13 @@ struct IPhoneBrowserShell: View {
         .animation(settings.reducedMotion ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)
         .onChange(of: model.shouldFocusOmnibox) { _, shouldFocus in
             if shouldFocus {
-                model.isFullscreenChromeHidden = false
-                model.activeTab?.expandChrome()
-                isOmniboxFocused = true
+                beginEditingOmnibox()
                 model.shouldFocusOmnibox = false
+            }
+        }
+        .onChange(of: isOmniboxFocused) { wasFocused, nowFocused in
+            if wasFocused && !nowFocused {
+                isEditingOmnibox = false
             }
         }
     }
@@ -118,7 +137,7 @@ struct IPhoneBrowserShell: View {
                 }
                 .buttonStyle(.plain)
 
-                if isOmniboxFocused {
+                if isEditingOmnibox {
                     TextField(L10n.t("search_or_url", lang: settings.effectiveLanguageCode), text: $model.omniboxText)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -126,9 +145,14 @@ struct IPhoneBrowserShell: View {
                         .submitLabel(.go)
                         .focused($isOmniboxFocused)
                         .environment(\.layoutDirection, .leftToRight)
+                        .onAppear {
+                            DispatchQueue.main.async {
+                                isOmniboxFocused = true
+                            }
+                        }
                         .onSubmit {
                             model.submitOmnibox(model.omniboxText)
-                            isOmniboxFocused = false
+                            endEditingOmnibox()
                         }
 
                     if let currentURL = model.activeTab?.url?.absoluteString, !currentURL.isEmpty {
@@ -147,7 +171,7 @@ struct IPhoneBrowserShell: View {
 
                     Button {
                         if model.pasteAndGo() {
-                            isOmniboxFocused = false
+                            endEditingOmnibox()
                         }
                     } label: {
                         Image(systemName: "doc.on.clipboard")
@@ -179,8 +203,7 @@ struct IPhoneBrowserShell: View {
                     .contentShape(Rectangle())
                     .environment(\.layoutDirection, .leftToRight)
                     .onTapGesture {
-                        model.syncOmniboxFromActiveTab()
-                        isOmniboxFocused = true
+                        beginEditingOmnibox()
                     }
 
                     Button {
@@ -200,7 +223,8 @@ struct IPhoneBrowserShell: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .contentShape(Capsule())
-            .liquidGlassCapsule(tint: isOmniboxFocused ? modeTint : .clear, tintOpacity: isOmniboxFocused ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4, interactive: false)
+            .contentShape(.contextMenuPreview, Capsule())
+            .liquidGlassCapsule(tint: isEditingOmnibox ? modeTint : .clear, tintOpacity: isEditingOmnibox ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4, interactive: false)
             .contextMenu {
                 if let url = model.activeTab?.url {
                     Button {
@@ -235,7 +259,7 @@ struct IPhoneBrowserShell: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 32)
                     .onEnded { value in
-                        if !isOmniboxFocused && abs(value.translation.width) > abs(value.translation.height) * 1.4 {
+                        if !isEditingOmnibox && !isOmniboxFocused && abs(value.translation.width) > abs(value.translation.height) * 1.4 {
                             let step = value.translation.width < 0 ? 1 : -1
                             model.switchAdjacentTab(step: settings.isRTL ? -step : step)
                         }
