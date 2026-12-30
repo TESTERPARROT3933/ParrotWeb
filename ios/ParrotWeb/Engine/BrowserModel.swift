@@ -695,17 +695,6 @@ final class BrowserModel: ObservableObject {
         saveSession()
     }
 
-    func createTabGroup(name: String, colorHex: String) {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let group = TabGroup(name: trimmed, colorHex: colorHex, workspaceID: activeWorkspaceID)
-        tabGroups.append(group)
-        if let activeTab {
-            activeTab.groupID = group.id
-        }
-        saveSession()
-    }
-
     func toggleTabGroupCollapsed(_ groupID: UUID) {
         guard let idx = tabGroups.firstIndex(where: { $0.id == groupID }) else { return }
         tabGroups[idx].isCollapsed.toggle()
