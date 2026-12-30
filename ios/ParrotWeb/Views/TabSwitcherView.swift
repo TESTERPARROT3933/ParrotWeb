@@ -115,13 +115,16 @@ struct TabSwitcherView: View {
                             }
                             .padding(.horizontal, horizontalPadding)
                             .padding(.top, 6)
-                            .padding(.bottom, isCompact ? 20 : 32)
+                            .padding(.bottom, isCompact ? 20 : 28)
                         }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .layoutPriority(1)
                 }
 
-                if !model.recentlyClosed.isEmpty && selectedMode == .normal {
+                if !isShowingSyncedTab && !model.recentlyClosed.isEmpty && selectedMode == .normal {
                     recentlyClosedStrip
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 if isCompact {
@@ -750,34 +753,38 @@ struct TabSwitcherView: View {
     }
 
     private var recentlyClosedStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Label("Recently Closed:", systemImage: "clock.arrow.circlepath")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                ForEach(model.recentlyClosed.prefix(5)) { record in
-                    Button {
-                        if let url = URL(string: record.urlString) {
-                            _ = model.createTab(mode: record.mode, url: url, select: true)
-                            dismiss()
+        VStack(spacing: 0) {
+            Divider().opacity(0.35)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Label("Recently Closed:", systemImage: "clock.arrow.circlepath")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(model.recentlyClosed.prefix(5)) { record in
+                        Button {
+                            if let url = URL(string: record.urlString) {
+                                _ = model.createTab(mode: record.mode, url: url, select: true)
+                                dismiss()
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                FaviconView(url: URL(string: record.urlString), fallbackSymbol: "globe", size: 12)
+                                Text(record.title)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                    .frame(maxWidth: 130, alignment: .leading)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .liquidGlassCapsule()
                         }
-                    } label: {
-                        HStack(spacing: 5) {
-                            FaviconView(url: URL(string: record.urlString), fallbackSymbol: "globe", size: 12)
-                            Text(record.title)
-                                .font(.caption)
-                                .lineLimit(1)
-                                .frame(maxWidth: 130, alignment: .leading)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .liquidGlassCapsule()
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .frame(height: 50)
         }
     }
 }
