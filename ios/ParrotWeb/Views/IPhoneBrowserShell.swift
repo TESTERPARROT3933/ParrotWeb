@@ -263,7 +263,7 @@ struct IPhoneBrowserShell: View {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
                     Button {
-                        model.activeSheet = .qrGenerator
+                        model.activeSheet = .qrGenerator(url: url.absoluteString, title: model.activeTab?.title ?? url.host ?? "Page")
                     } label: {
                         Label("Create QR Code", systemImage: "qrcode")
                     }
