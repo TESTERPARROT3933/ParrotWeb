@@ -66,7 +66,7 @@ struct NewTabHomeView: View {
                                 .tint(modeTint)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
-                                .keyboardType(.URL)
+                                .keyboardType(.default)
                                 .submitLabel(.go)
                                 .environment(\.layoutDirection, .leftToRight)
                                 .onSubmit { openQuery(searchText) }

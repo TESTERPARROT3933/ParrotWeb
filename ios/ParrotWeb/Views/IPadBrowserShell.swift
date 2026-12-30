@@ -209,17 +209,30 @@ struct IPadBrowserShell: View {
                     .foregroundStyle(modeTint)
                 }
 
-                TextField(L10n.t("search_or_url", lang: settings.effectiveLanguageCode), text: $model.omniboxText)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                    .submitLabel(.go)
-                    .focused($isOmniboxFocused)
-                    .environment(\.layoutDirection, .leftToRight)
-                    .onSubmit {
-                        model.submitOmnibox(model.omniboxText)
-                        isOmniboxFocused = false
-                    }
+                if isOmniboxFocused {
+                    TextField(L10n.t("search_or_url", lang: settings.effectiveLanguageCode), text: $model.omniboxText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.default)
+                        .submitLabel(.go)
+                        .focused($isOmniboxFocused)
+                        .environment(\.layoutDirection, .leftToRight)
+                        .onSubmit {
+                            model.submitOmnibox(model.omniboxText)
+                            isOmniboxFocused = false
+                        }
+                } else {
+                    Text(model.omniboxText.isEmpty ? L10n.t("search_or_url", lang: settings.effectiveLanguageCode) : model.omniboxText)
+                        .foregroundStyle(model.omniboxText.isEmpty ? .secondary : .primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .environment(\.layoutDirection, .leftToRight)
+                        .onTapGesture {
+                            isOmniboxFocused = true
+                        }
+                }
 
                 if isOmniboxFocused {
                     Button {
@@ -237,6 +250,16 @@ struct IPadBrowserShell: View {
                     .buttonStyle(.plain)
 
                     if !model.omniboxText.isEmpty {
+                        Button {
+                            UIPasteboard.general.string = model.activeTab?.url?.absoluteString ?? model.omniboxText
+                            model.showToast("Link copied")
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+
                         Button { model.omniboxText = "" } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.secondary)
@@ -254,19 +277,36 @@ struct IPadBrowserShell: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .liquidGlassCapsule(tint: isOmniboxFocused ? modeTint : .clear, tintOpacity: isOmniboxFocused ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4)
+            .contentShape(Capsule())
+            .liquidGlassCapsule(
+                tint: isOmniboxFocused ? modeTint : .clear,
+                tintOpacity: isOmniboxFocused ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4,
+                interactive: false
+            )
             .contextMenu {
+                if let urlString = model.activeTab?.url?.absoluteString, !urlString.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = urlString
+                        model.showToast("Link copied")
+                    } label: {
+                        Label("Copy Link", systemImage: "doc.on.doc")
+                    }
+                }
                 Button {
                     _ = model.pasteAndGo()
                 } label: {
                     Label("Paste and Go", systemImage: "doc.on.clipboard")
                 }
-                if let urlString = model.activeTab?.url?.absoluteString {
+                if let url = model.activeTab?.url {
                     Button {
-                        UIPasteboard.general.string = urlString
-                        model.showToast("URL copied")
+                        model.shareItems = [url]
                     } label: {
-                        Label("Copy URL", systemImage: "doc.on.doc")
+                        Label("Share Link", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        model.activeSheet = .sendTab
+                    } label: {
+                        Label("Send Tab to Device", systemImage: "paperplane")
                     }
                 }
             }

@@ -169,7 +169,7 @@ struct SettingsView: View {
                 TextField("https://duckduckgo.com", text: $settings.customHomepageURL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .keyboardType(.URL)
+                    .keyboardType(.default)
                     .environment(\.layoutDirection, .leftToRight)
             }
 
