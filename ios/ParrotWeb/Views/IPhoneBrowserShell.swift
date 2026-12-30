@@ -138,7 +138,7 @@ struct IPhoneBrowserShell: View {
                     .frame(height: 2)
             }
 
-            // Clean Address Bar pill with reliable long-press Copy URL, normal keyboard & swipe tab switching
+            // Clean Address Bar pill with reliable long-press Copy URL, visible Copy tool, normal keyboard & swipe tab switching
             HStack(spacing: 8) {
                 Button {
                     model.activeSheet = .certificate
@@ -166,23 +166,53 @@ struct IPhoneBrowserShell: View {
                             isEditingOmnibox = false
                         }
                 } else {
-                    Text(model.omniboxText.isEmpty ? L10n.t("search_or_url", lang: settings.effectiveLanguageCode) : model.omniboxText)
-                        .foregroundStyle(model.omniboxText.isEmpty ? .secondary : .primary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .environment(\.layoutDirection, .leftToRight)
-                        .onTapGesture {
-                            isEditingOmnibox = true
-                            DispatchQueue.main.async {
-                                isOmniboxFocused = true
+                    Button {
+                        isEditingOmnibox = true
+                        DispatchQueue.main.async {
+                            isOmniboxFocused = true
+                        }
+                    } label: {
+                        Text(model.omniboxText.isEmpty ? L10n.t("search_or_url", lang: settings.effectiveLanguageCode) : model.omniboxText)
+                            .foregroundStyle(model.omniboxText.isEmpty ? .secondary : .primary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 2)
+                            .contentShape(Rectangle())
+                            .environment(\.layoutDirection, .leftToRight)
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        if let urlString = model.activeTab?.url?.absoluteString ?? (model.omniboxText.isEmpty ? nil : model.omniboxText) {
+                            Button {
+                                UIPasteboard.general.string = urlString
+                                model.showToast("URL copied")
+                            } label: {
+                                Label("Copy URL", systemImage: "doc.on.doc")
                             }
                         }
+                        Button {
+                            _ = model.pasteAndGo()
+                        } label: {
+                            Label("Paste and Go", systemImage: "doc.on.clipboard")
+                        }
+                        if let url = model.activeTab?.url {
+                            Button {
+                                model.shareItems = [url]
+                            } label: {
+                                Label("Share", systemImage: "square.and.arrow.up")
+                            }
+                            Button {
+                                model.activeSheet = .qrGenerator(url: url.absoluteString, title: model.activeTab?.title ?? url.host ?? "Page")
+                            } label: {
+                                Label("Create QR Code", systemImage: "qrcode")
+                            }
+                        }
+                    }
                 }
 
                 if isEditingOmnibox {
-                    if let urlString = model.activeTab?.url?.absoluteString, !urlString.isEmpty {
+                    if let urlString = model.activeTab?.url?.absoluteString ?? (model.omniboxText.isEmpty ? nil : model.omniboxText) {
                         Button {
                             UIPasteboard.general.string = urlString
                             model.showToast("URL copied")
@@ -221,6 +251,19 @@ struct IPhoneBrowserShell: View {
                         .buttonStyle(.plain)
                     }
                 } else {
+                    if let urlString = model.activeTab?.url?.absoluteString, !urlString.isEmpty {
+                        Button {
+                            UIPasteboard.general.string = urlString
+                            model.showToast("URL copied")
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Copy URL")
+                    }
+
                     Button {
                         if model.activeTab?.isLoading == true {
                             model.activeTab?.stopLoading()
@@ -242,33 +285,6 @@ struct IPhoneBrowserShell: View {
                 tintOpacity: isEditingOmnibox ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4,
                 interactive: false
             )
-            .contextMenu {
-                if let urlString = model.activeTab?.url?.absoluteString ?? (model.omniboxText.isEmpty ? nil : model.omniboxText) {
-                    Button {
-                        UIPasteboard.general.string = urlString
-                        model.showToast("URL copied")
-                    } label: {
-                        Label("Copy URL", systemImage: "doc.on.doc")
-                    }
-                }
-                Button {
-                    _ = model.pasteAndGo()
-                } label: {
-                    Label("Paste and Go", systemImage: "doc.on.clipboard")
-                }
-                if let url = model.activeTab?.url {
-                    Button {
-                        model.shareItems = [url]
-                    } label: {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
-                    Button {
-                        model.activeSheet = .qrGenerator(url: url.absoluteString, title: model.activeTab?.title ?? url.host ?? "Page")
-                    } label: {
-                        Label("Create QR Code", systemImage: "qrcode")
-                    }
-                }
-            }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 28)
                     .onEnded { value in
