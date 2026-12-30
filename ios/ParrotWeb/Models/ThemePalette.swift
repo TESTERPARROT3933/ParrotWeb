@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension Color {
     init(hex: String) {
@@ -22,6 +23,23 @@ extension Color {
             opacity: Double(a) / 255.0
         )
     }
+
+    func toHexString() -> String {
+        let uiColor = UIColor(self)
+        var r: CGFloat = 0
+        var g: CGFloat = 0
+        var b: CGFloat = 0
+        var a: CGFloat = 0
+        if uiColor.getRed(&r, green: &g, blue: &b, alpha: &a) {
+            return String(
+                format: "#%02X%02X%02X",
+                Int(round(max(0, min(1, r)) * 255)),
+                Int(round(max(0, min(1, g)) * 255)),
+                Int(round(max(0, min(1, b)) * 255))
+            )
+        }
+        return "#22C55E"
+    }
 }
 
 struct ThemePalette {
@@ -43,12 +61,12 @@ struct ThemePalette {
                 return colorScheme == .dark ? .black : .white
             }
             return colorScheme == .dark
-                ? Color(hex: "#0D1014").opacity(0.86)
-                : Color(hex: "#F2F5F8").opacity(0.86)
+                ? Color(hex: "#0D1014").opacity(0.72)
+                : Color(hex: "#F2F5F8").opacity(0.72)
         case .incognito:
-            return Color(hex: "#161124").opacity(0.9)
+            return Color(hex: "#161124").opacity(0.82)
         case .parrotMax:
-            return Color(hex: "#0A1B15").opacity(0.9)
+            return Color(hex: "#0A1B15").opacity(0.82)
         }
     }
 
@@ -72,13 +90,51 @@ struct ThemePalette {
     }
 }
 
+/// Groups adjacent Liquid Glass views inside SwiftUI's native `GlassEffectContainer` on iOS 26+
+/// so sibling glass capsules and buttons seamlessly morph and refract together.
+struct LiquidGlassGroup<Content: View>: View {
+    var spacing: CGFloat = 10
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) {
+                content()
+            }
+        } else {
+            content()
+        }
+        #else
+        content()
+        #endif
+    }
+}
+
 struct LiquidGlassSurfaceModifier: ViewModifier {
     var cornerRadius: CGFloat
     var tint: Color
     var tintOpacity: Double
+    var interactive: Bool
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            let base: Glass = tintOpacity > 0.005
+                ? .regular.tint(tint.opacity(min(0.45, tintOpacity * 2.2)))
+                : .regular
+            content
+                .glassEffect(interactive ? base.interactive() : base, in: shape)
+        } else {
+            fallbackSurface(content: content, shape: shape)
+        }
+        #else
+        fallbackSurface(content: content, shape: shape)
+        #endif
+    }
+
+    private func fallbackSurface(content: Content, shape: RoundedRectangle) -> some View {
         content
             .background {
                 ZStack {
@@ -108,8 +164,25 @@ struct LiquidGlassSurfaceModifier: ViewModifier {
 struct LiquidGlassCapsuleModifier: ViewModifier {
     var tint: Color
     var tintOpacity: Double
+    var interactive: Bool
 
     func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            let base: Glass = tintOpacity > 0.005
+                ? .regular.tint(tint.opacity(min(0.45, tintOpacity * 2.2)))
+                : .regular
+            content
+                .glassEffect(interactive ? base.interactive() : base, in: Capsule())
+        } else {
+            fallbackCapsule(content: content)
+        }
+        #else
+        fallbackCapsule(content: content)
+        #endif
+    }
+
+    private func fallbackCapsule(content: Content) -> some View {
         content
             .background {
                 ZStack {
@@ -136,12 +209,78 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
     }
 }
 
-extension View {
-    func liquidGlass(cornerRadius: CGFloat = 14, tint: Color = .clear, tintOpacity: Double = 0.08) -> some View {
-        modifier(LiquidGlassSurfaceModifier(cornerRadius: cornerRadius, tint: tint, tintOpacity: tintOpacity))
+struct LiquidGlassCircleModifier: ViewModifier {
+    var tint: Color
+    var tintOpacity: Double
+    var interactive: Bool
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            let base: Glass = tintOpacity > 0.005
+                ? .regular.tint(tint.opacity(min(0.45, tintOpacity * 2.2)))
+                : .regular
+            content
+                .glassEffect(interactive ? base.interactive() : base, in: Circle())
+        } else {
+            fallbackCircle(content: content)
+        }
+        #else
+        fallbackCircle(content: content)
+        #endif
     }
 
-    func liquidGlassCapsule(tint: Color = .clear, tintOpacity: Double = 0.08) -> some View {
-        modifier(LiquidGlassCapsuleModifier(tint: tint, tintOpacity: tintOpacity))
+    private func fallbackCircle(content: Content) -> some View {
+        content
+            .background {
+                ZStack {
+                    Circle().fill(.ultraThinMaterial)
+                    Circle().fill(tint.opacity(tintOpacity))
+                }
+            }
+            .overlay {
+                Circle().strokeBorder(Color.white.opacity(0.32), lineWidth: 0.9)
+            }
+            .shadow(color: Color.black.opacity(0.14), radius: 8, x: 0, y: 2)
+    }
+}
+
+extension View {
+    func liquidGlass(
+        cornerRadius: CGFloat = 14,
+        tint: Color = .clear,
+        tintOpacity: Double = 0.08,
+        interactive: Bool = true
+    ) -> some View {
+        modifier(LiquidGlassSurfaceModifier(
+            cornerRadius: cornerRadius,
+            tint: tint,
+            tintOpacity: tintOpacity,
+            interactive: interactive
+        ))
+    }
+
+    func liquidGlassCapsule(
+        tint: Color = .clear,
+        tintOpacity: Double = 0.08,
+        interactive: Bool = true
+    ) -> some View {
+        modifier(LiquidGlassCapsuleModifier(
+            tint: tint,
+            tintOpacity: tintOpacity,
+            interactive: interactive
+        ))
+    }
+
+    func liquidGlassCircle(
+        tint: Color = .clear,
+        tintOpacity: Double = 0.08,
+        interactive: Bool = true
+    ) -> some View {
+        modifier(LiquidGlassCircleModifier(
+            tint: tint,
+            tintOpacity: tintOpacity,
+            interactive: interactive
+        ))
     }
 }

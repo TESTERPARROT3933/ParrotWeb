@@ -267,6 +267,7 @@ struct TabSwitcherView: View {
     // MARK: - Regular (iPad) Top Bar
 
     private var regularTopBar: some View {
+        LiquidGlassGroup(spacing: 10) {
         HStack(spacing: 10) {
             Button {
                 confirmCloseAll = true
@@ -330,6 +331,7 @@ struct TabSwitcherView: View {
                     .shadow(color: activeAccent.opacity(0.35), radius: 8, y: 2)
             }
             .buttonStyle(.plain)
+        }
         }
     }
 

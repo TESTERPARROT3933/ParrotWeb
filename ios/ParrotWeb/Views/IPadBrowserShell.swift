@@ -126,6 +126,7 @@ struct IPadBrowserShell: View {
     // MARK: - Top Omnibox Bar
 
     private func topOmniboxBar(mode: BrowsingMode, modeTint: Color, chromeBg: Color) -> some View {
+        LiquidGlassGroup(spacing: 10) {
         HStack(spacing: 10) {
             if settings.tabBarStyle == .sidebar {
                 Button {
@@ -315,7 +316,7 @@ struct IPadBrowserShell: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(chromeBg)
+        }
     }
 
     @ViewBuilder

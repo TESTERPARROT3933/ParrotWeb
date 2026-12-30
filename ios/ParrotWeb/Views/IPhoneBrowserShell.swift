@@ -98,6 +98,7 @@ struct IPhoneBrowserShell: View {
     }
 
     private func compactChrome(mode: BrowsingMode, modeTint: Color, chromeBg: Color) -> some View {
+        LiquidGlassGroup(spacing: 8) {
         VStack(spacing: 8) {
             if let tab = model.activeTab, tab.isLoading {
                 ProgressView(value: tab.estimatedProgress)
@@ -252,5 +253,6 @@ struct IPhoneBrowserShell: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+        }
     }
 }

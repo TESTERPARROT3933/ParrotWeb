@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import ParrotWeb
 
@@ -543,5 +544,9 @@ final class ParrotWebTests: XCTestCase {
         let mobileUA = BrowserTab.authenticSafariUserAgent(for: .mobile)
         XCTAssertTrue(mobileUA.contains("iPhone"))
         XCTAssertTrue(mobileUA.contains("Safari/605.1.15"))
+
+        // Color <-> Hex round-trip for SwiftUI ColorPicker accent chooser
+        let orangeHex = Color(hex: "#FF6B00").toHexString()
+        XCTAssertEqual(orangeHex, "#FF6B00")
     }
 }

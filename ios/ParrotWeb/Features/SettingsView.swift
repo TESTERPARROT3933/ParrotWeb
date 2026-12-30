@@ -213,7 +213,13 @@ struct SettingsView: View {
             }
             .pickerStyle(.segmented)
 
-            Picker("Accent Preset", selection: $settings.accentPreset) {
+            Picker("Accent Preset", selection: Binding(
+                get: { settings.accentPreset },
+                set: { nextPreset in
+                    settings.accentPreset = nextPreset
+                    settings.customAccentHex = ""
+                }
+            )) {
                 ForEach(AccentPreset.allCases) { preset in
                     HStack {
                         Circle()
@@ -225,15 +231,22 @@ struct SettingsView: View {
                 }
             }
 
-            HStack {
-                Text("Custom Accent Hex")
-                Spacer()
-                TextField("#22C55E", text: $settings.customAccentHex)
-                    .multilineTextAlignment(.trailing)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .frame(width: 110)
-                    .environment(\.layoutDirection, .leftToRight)
+            ColorPicker(
+                "Custom Accent Color",
+                selection: Binding(
+                    get: { settings.accentColor },
+                    set: { newColor in
+                        settings.customAccentHex = newColor.toHexString()
+                    }
+                ),
+                supportsOpacity: false
+            )
+
+            if !settings.customAccentHex.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button("Reset to Preset Accent Color") {
+                    settings.customAccentHex = ""
+                }
+                .font(.caption)
             }
 
             Picker("New Tab Wallpaper", selection: $settings.wallpaperPreset) {
