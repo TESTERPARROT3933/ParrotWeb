@@ -94,6 +94,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
         let userContentController = WKUserContentController()
         userContentController.addUserScript(PageScripts.makeTrackerObserverUserScript())
+        userContentController.addUserScript(PageScripts.makeWebAuthnFallbackUserScript())
         if let contentRuleList {
             userContentController.add(contentRuleList)
         }

@@ -84,6 +84,66 @@ enum PageScripts {
         WKUserScript(source: trackerObserverJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
     }
 
+    /// In sideloaded / non-default-browser WKWebViews (without Apple's restricted
+    /// `com.apple.developer.web-browser` entitlement), WebKit's Passkey / WebAuthn
+    /// `navigator.credentials.get({ publicKey })` hangs indefinitely (causing sites
+    /// like Instagram's Passkey screen to spin forever without showing buttons).
+    /// Resolving platform-authenticator availability to `false` and rejecting
+    /// `publicKey` requests promptly with `NotAllowedError` lets Instagram and other
+    /// sites immediately show "Try another way" / Password / 2FA login options.
+    static let webAuthnFallbackJS = """
+    (function() {
+      if (window.__pwWebAuthnFallbackInstalled) return;
+      window.__pwWebAuthnFallbackInstalled = true;
+      try {
+        if (typeof window.PublicKeyCredential !== 'undefined') {
+          try {
+            Object.defineProperty(window.PublicKeyCredential, 'isUserVerifyingPlatformAuthenticatorAvailable', {
+              configurable: true,
+              writable: true,
+              value: function() { return Promise.resolve(false); }
+            });
+          } catch (e) {
+            window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = function() { return Promise.resolve(false); };
+          }
+          try {
+            Object.defineProperty(window.PublicKeyCredential, 'isConditionalMediationAvailable', {
+              configurable: true,
+              writable: true,
+              value: function() { return Promise.resolve(false); }
+            });
+          } catch (e) {
+            window.PublicKeyCredential.isConditionalMediationAvailable = function() { return Promise.resolve(false); };
+          }
+        }
+        if (navigator.credentials) {
+          var origGet = navigator.credentials.get ? navigator.credentials.get.bind(navigator.credentials) : null;
+          var origCreate = navigator.credentials.create ? navigator.credentials.create.bind(navigator.credentials) : null;
+          if (origGet) {
+            navigator.credentials.get = function(options) {
+              if (options && options.publicKey) {
+                return Promise.reject(new DOMException('Passkeys are not available in this WebView', 'NotAllowedError'));
+              }
+              return origGet(options);
+            };
+          }
+          if (origCreate) {
+            navigator.credentials.create = function(options) {
+              if (options && options.publicKey) {
+                return Promise.reject(new DOMException('Passkeys are not available in this WebView', 'NotAllowedError'));
+              }
+              return origCreate(options);
+            };
+          }
+        }
+      } catch (e) {}
+    })();
+    """
+
+    static func makeWebAuthnFallbackUserScript() -> WKUserScript {
+        WKUserScript(source: webAuthnFallbackJS, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+    }
+
     static func applyForceDarkJS(enabled: Bool) -> String {
         if !enabled {
             return """
