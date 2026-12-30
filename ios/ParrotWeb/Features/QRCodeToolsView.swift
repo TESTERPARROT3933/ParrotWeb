@@ -6,6 +6,158 @@ import SwiftUI
 import UIKit
 import Vision
 
+// MARK: - Universal Multi-Pass QR & 2D Barcode Decoder
+
+enum QRCodeImageDecoder {
+    private static let sharedCIContext = CIContext(options: [.useSoftwareRenderer: false])
+    private static let supportedSymbologies: [VNBarcodeSymbology] = [
+        .qr, .microQR, .aztec, .dataMatrix, .pdf417
+    ]
+
+    /// Decodes standard, inverted (white-on-black), colored, gradient, low-contrast,
+    /// stylized/rounded, or logo-embedded QR & 2D codes from a UIImage.
+    static func decode(from image: UIImage) -> String? {
+        if let cgImage = image.cgImage {
+            return decode(from: cgImage, orientation: cgOrientation(from: image.imageOrientation))
+        }
+        if let ciImage = image.ciImage {
+            return decode(from: ciImage)
+        }
+        return nil
+    }
+
+    static func decode(from cgImage: CGImage, orientation: CGImagePropertyOrientation = .up) -> String? {
+        // Pass 1: Fast native Vision detection on original image
+        let directHandler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
+        if let payload = runVision(on: directHandler) {
+            return payload
+        }
+
+        // Pass 2+: Color-inverted, high-contrast grayscale, and CIDetector fallbacks
+        let ciImage = CIImage(cgImage: cgImage).oriented(orientation)
+        return decodeVariants(from: ciImage)
+    }
+
+    static func decode(from ciImage: CIImage) -> String? {
+        let directHandler = VNImageRequestHandler(ciImage: ciImage, options: [:])
+        if let payload = runVision(on: directHandler) {
+            return payload
+        }
+        return decodeVariants(from: ciImage)
+    }
+
+    static func decode(from pixelBuffer: CVPixelBuffer, orientation: CGImagePropertyOrientation = .up) -> String? {
+        // Pass 1: Zero-copy Vision pass directly on camera pixel buffer
+        let directHandler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: orientation, options: [:])
+        if let payload = runVision(on: directHandler) {
+            return payload
+        }
+
+        // Pass 2+: Inverted / colored / stylized / low-contrast passes
+        let ciImage = CIImage(cvPixelBuffer: pixelBuffer).oriented(orientation)
+        return decodeVariants(from: ciImage)
+    }
+
+    private static func decodeVariants(from ciImage: CIImage) -> String? {
+        // Pass 2: Inverted colors (fixes white-on-black & dark-mode screen QR codes)
+        if let inverted = applyColorInvert(to: ciImage) {
+            if let payload = runVision(on: VNImageRequestHandler(ciImage: inverted, options: [:])) {
+                return payload
+            }
+        }
+
+        // Pass 3: High-contrast grayscale (fixes colored, pastel, gradient & low-contrast QR codes)
+        if let highContrast = applyHighContrastGrayscale(to: ciImage) {
+            if let payload = runVision(on: VNImageRequestHandler(ciImage: highContrast, options: [:])) {
+                return payload
+            }
+            // Pass 4: Inverted high-contrast grayscale (fixes light-colored-on-dark-colored QR codes)
+            if let invertedHighContrast = applyColorInvert(to: highContrast),
+               let payload = runVision(on: VNImageRequestHandler(ciImage: invertedHighContrast, options: [:])) {
+                return payload
+            }
+        }
+
+        // Pass 5: CoreImage CIDetector fallback (helps on certain stylized/artistic QR codes)
+        if let detector = CIDetector(
+            ofType: CIDetectorTypeQRCode,
+            context: sharedCIContext,
+            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]
+        ) {
+            if let payload = runCIDetector(detector, on: ciImage) {
+                return payload
+            }
+            if let inverted = applyColorInvert(to: ciImage),
+               let payload = runCIDetector(detector, on: inverted) {
+                return payload
+            }
+        }
+
+        return nil
+    }
+
+    private static func runVision(on handler: VNImageRequestHandler) -> String? {
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = supportedSymbologies
+        do {
+            try handler.perform([request])
+            guard let results = request.results else { return nil }
+            for observation in results {
+                if let value = observation.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !value.isEmpty {
+                    return value
+                }
+            }
+        } catch {
+            return nil
+        }
+        return nil
+    }
+
+    private static func runCIDetector(_ detector: CIDetector, on image: CIImage) -> String? {
+        let features = detector.features(in: image)
+        for feature in features {
+            if let qr = feature as? CIQRCodeFeature,
+               let message = qr.messageString?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !message.isEmpty {
+                return message
+            }
+        }
+        return nil
+    }
+
+    private static func applyColorInvert(to image: CIImage) -> CIImage? {
+        let filter = CIFilter.colorInvert()
+        filter.inputImage = image
+        return filter.outputImage
+    }
+
+    private static func applyHighContrastGrayscale(to image: CIImage) -> CIImage? {
+        let filter = CIFilter.colorControls()
+        filter.inputImage = image
+        filter.saturation = 0.0
+        filter.contrast = 2.4
+        filter.brightness = 0.05
+        return filter.outputImage
+    }
+
+    private static func cgOrientation(from uiOrientation: UIImage.Orientation) -> CGImagePropertyOrientation {
+        switch uiOrientation {
+        case .up: return .up
+        case .down: return .down
+        case .left: return .left
+        case .right: return .right
+        case .upMirrored: return .upMirrored
+        case .downMirrored: return .downMirrored
+        case .leftMirrored: return .leftMirrored
+        case .rightMirrored: return .rightMirrored
+        @unknown default: return .up
+        }
+    }
+}
+
+// MARK: - QR Code Generator Sheet
+
 struct QRCodeGeneratorSheet: View {
     let urlString: String
     let title: String
@@ -89,6 +241,8 @@ struct QRCodeGeneratorSheet: View {
     }
 }
 
+// MARK: - QR Code Scanner Sheet
+
 struct QRCodeScannerSheet: View {
     let onScan: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -97,49 +251,62 @@ struct QRCodeScannerSheet: View {
     @State private var cameraAuthorized: Bool = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
     @State private var isTorchOn: Bool = false
     @State private var selectedPhotoItem: PhotosPickerItem?
-    @State private var photoScanMessage: String?
+    @State private var photoScanError: String?
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 14) {
                 if cameraAuthorized {
-                    ZStack(alignment: .bottomTrailing) {
-                        CameraQRScannerRepresentable(isTorchOn: $isTorchOn, onDetect: onScan)
-                            .clipShape(RoundedRectangle(cornerRadius: 16))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16)
-                                    .strokeBorder(Color.accentColor, lineWidth: 2)
-                            )
+                    ZStack {
+                        CameraQRScannerRepresentable(isTorchOn: isTorchOn, onDetect: onScan)
+                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                        HStack(spacing: 10) {
-                            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                                Image(systemName: "photo.on.rectangle")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 40, height: 40)
-                                    .background(Color.black.opacity(0.55), in: Circle())
-                            }
+                        // Subtle viewfinder frame
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.65), style: StrokeStyle(lineWidth: 2, dash: [18, 12]))
+                            .frame(width: 220, height: 220)
+                            .allowsHitTesting(false)
 
-                            Button {
-                                isTorchOn.toggle()
-                            } label: {
-                                Image(systemName: isTorchOn ? "flashlight.on.fill" : "flashlight.off.fill")
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(isTorchOn ? .yellow : .white)
-                                    .frame(width: 40, height: 40)
-                                    .background(Color.black.opacity(0.55), in: Circle())
+                        // Camera overlay controls (Torch + Photo Scan)
+                        VStack {
+                            HStack {
+                                Spacer()
+                                Button {
+                                    isTorchOn.toggle()
+                                } label: {
+                                    Image(systemName: isTorchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                                        .font(.system(size: 16, weight: .semibold))
+                                        .foregroundStyle(isTorchOn ? .yellow : .white)
+                                        .frame(width: 38, height: 38)
+                                        .background(.black.opacity(0.55), in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(isTorchOn ? "Turn off flashlight" : "Turn on flashlight")
                             }
-                            .buttonStyle(.plain)
+                            .padding(12)
+
+                            Spacer()
+
+                            Text("Supports standard, dark/inverted, colored & styled QR codes")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.white.opacity(0.92))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(.black.opacity(0.55), in: Capsule())
+                                .padding(.bottom, 12)
                         }
-                        .padding(14)
                     }
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(Color.accentColor.opacity(0.8), lineWidth: 1.5)
+                    )
                     .padding(.horizontal)
                     .padding(.top, 8)
                 } else {
                     ContentUnavailableView(
                         "Camera Access Required",
                         systemImage: "qrcode.viewfinder",
-                        description: Text("Allow camera access to scan QR codes directly into ParrotWeb.")
+                        description: Text("Allow camera access to scan QR codes, or scan a QR code from your Photos.")
                     )
                     Button("Enable Camera") {
                         AVCaptureDevice.requestAccess(for: .video) { granted in
@@ -151,10 +318,21 @@ struct QRCodeScannerSheet: View {
                     .buttonStyle(.borderedProminent)
                 }
 
-                if let photoScanMessage {
-                    Text(photoScanMessage)
+                // Scan QR from Photo Library
+                HStack(spacing: 10) {
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        Label("Scan from Photo", systemImage: "photo.on.rectangle")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding(.horizontal)
+
+                if let photoScanError {
+                    Text(photoScanError)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.orange)
                         .padding(.horizontal)
                 }
 
@@ -163,9 +341,16 @@ struct QRCodeScannerSheet: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.default)
+                        .submitLabel(.go)
                         .padding(10)
                         .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
                         .environment(\.layoutDirection, .leftToRight)
+                        .onSubmit {
+                            let trimmed = manualURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !trimmed.isEmpty {
+                                onScan(trimmed)
+                            }
+                        }
                     Button("Open") {
                         let trimmed = manualURL.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !trimmed.isEmpty {
@@ -184,6 +369,31 @@ struct QRCodeScannerSheet: View {
                     Button("Cancel") { dismiss() }
                 }
             }
+            .onChange(of: selectedPhotoItem) { _, newItem in
+                guard let newItem else { return }
+                photoScanError = nil
+                Task {
+                    if let data = try? await newItem.loadTransferable(type: Data.self) {
+                        let decoded = await Task.detached(priority: .userInitiated) { () -> String? in
+                            guard let image = UIImage(data: data) else { return nil }
+                            return QRCodeImageDecoder.decode(from: image)
+                        }.value
+                        await MainActor.run {
+                            if let decoded, !decoded.isEmpty {
+                                onScan(decoded)
+                            } else {
+                                photoScanError = "No QR code found in the selected image."
+                            }
+                            selectedPhotoItem = nil
+                        }
+                    } else {
+                        await MainActor.run {
+                            photoScanError = "Could not load the selected image."
+                            selectedPhotoItem = nil
+                        }
+                    }
+                }
+            }
             .onAppear {
                 if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
                     AVCaptureDevice.requestAccess(for: .video) { granted in
@@ -193,89 +403,14 @@ struct QRCodeScannerSheet: View {
                     }
                 }
             }
-            .onChange(of: selectedPhotoItem) { _, item in
-                guard let item else { return }
-                photoScanMessage = "Scanning image..."
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self),
-                       let detected = await Task.detached(priority: .userInitiated, operation: {
-                           VisionQRDecoder.decodeFromImageData(data)
-                       }).value {
-                        photoScanMessage = nil
-                        onScan(detected)
-                    } else {
-                        photoScanMessage = "No QR code found in that image."
-                    }
-                }
-            }
         }
     }
 }
 
-/// Multi-pass Vision + CoreImage QR/2D barcode decoder that handles standard, stylized,
-/// rounded-dot, colored, low-contrast, logo-embedded, and inverted (white-on-black) QR codes.
-enum VisionQRDecoder {
-    private static let ciContext = CIContext(options: [.useSoftwareRenderer: false])
-    private static let symbologies: [VNBarcodeSymbology] = [
-        .qr, .microQR, .aztec, .dataMatrix, .pdf417, .code128, .ean13
-    ]
-
-    static func decodeFromImageData(_ data: Data) -> String? {
-        guard let ciImage = CIImage(data: data) else { return nil }
-        return decode(ciImage: ciImage)
-    }
-
-    static func decode(pixelBuffer: CVPixelBuffer) -> String? {
-        // Pass 1: Direct Vision barcode detection on raw pixel buffer
-        if let found = runVisionRequest(on: VNImageRequestHandler(cvPixelBuffer: pixelBuffer, options: [:])) {
-            return found
-        }
-        // Pass 2: High-contrast + inverted pass for dark-mode (white-on-black) or colored/styled QR codes
-        let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-        return decodeEnhancedAndInverted(ciImage: ciImage)
-    }
-
-    static func decode(ciImage: CIImage) -> String? {
-        if let found = runVisionRequest(on: VNImageRequestHandler(ciImage: ciImage, options: [:])) {
-            return found
-        }
-        return decodeEnhancedAndInverted(ciImage: ciImage)
-    }
-
-    private static func decodeEnhancedAndInverted(ciImage: CIImage) -> String? {
-        // High-contrast grayscale
-        let mono = ciImage.applyingFilter("CIColorControls", parameters: [
-            kCIInputSaturationKey: 0.0,
-            kCIInputContrastKey: 1.85
-        ])
-        if let cg = ciContext.createCGImage(mono, from: mono.extent),
-           let found = runVisionRequest(on: VNImageRequestHandler(cgImage: cg, options: [:])) {
-            return found
-        }
-        // Inverted (white-on-black / dark-theme QR codes)
-        let inverted = mono.applyingFilter("CIColorInvert")
-        if let cg = ciContext.createCGImage(inverted, from: inverted.extent),
-           let found = runVisionRequest(on: VNImageRequestHandler(cgImage: cg, options: [:])) {
-            return found
-        }
-        return nil
-    }
-
-    private static func runVisionRequest(on handler: VNImageRequestHandler) -> String? {
-        let request = VNDetectBarcodesRequest()
-        request.symbologies = symbologies
-        try? handler.perform([request])
-        if let payload = request.results?
-            .compactMap({ $0.payloadStringValue?.trimmingCharacters(in: .whitespacesAndNewlines) })
-            .first(where: { !$0.isEmpty }) {
-            return payload
-        }
-        return nil
-    }
-}
+// MARK: - Dual-Engine Camera QR Scanner (AVCaptureMetadataOutput + Vision Multi-Pass)
 
 private struct CameraQRScannerRepresentable: UIViewControllerRepresentable {
-    @Binding var isTorchOn: Bool
+    let isTorchOn: Bool
     let onDetect: (String) -> Void
 
     func makeUIViewController(context: Context) -> QRScannerViewController {
@@ -289,28 +424,103 @@ private struct CameraQRScannerRepresentable: UIViewControllerRepresentable {
     }
 }
 
-private final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
-    var onDetect: ((String) -> Void)?
-    private let session = AVCaptureSession()
-    private let visionQueue = DispatchQueue(label: "com.parrotweb.qr.vision", qos: .userInitiated)
-    private var previewLayer: AVCaptureVideoPreviewLayer?
-    private var videoDevice: AVCaptureDevice?
+private final class QRDetectionGate: @unchecked Sendable {
+    private let lock = NSLock()
     private var hasDetected = false
-    private var frameCounter = 0
+    private var lastVisionCheck: TimeInterval = 0
+
+    func shouldRunVisionCheck(now: TimeInterval, minInterval: TimeInterval) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if hasDetected || (now - lastVisionCheck) < minInterval {
+            return false
+        }
+        lastVisionCheck = now
+        return true
+    }
+
+    func claimDetection() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if hasDetected { return false }
+        hasDetected = true
+        return true
+    }
+}
+
+private final class QRScannerViewController: UIViewController,
+                                             AVCaptureMetadataOutputObjectsDelegate,
+                                             AVCaptureVideoDataOutputSampleBufferDelegate {
+    var onDetect: ((String) -> Void)?
+
+    private let session = AVCaptureSession()
+    private var captureDevice: AVCaptureDevice?
+    private var previewLayer: AVCaptureVideoPreviewLayer?
+    private let sessionQueue = DispatchQueue(label: "com.parrotweb.qr.session", qos: .userInitiated)
+    private let visionQueue = DispatchQueue(label: "com.parrotweb.qr.vision", qos: .userInitiated)
+    private let detectionGate = QRDetectionGate()
+    private var currentZoomFactor: CGFloat = 1.0
 
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
 
-        guard let device = AVCaptureDevice.default(for: .video),
-              let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input) else {
+        let tapGesture = UITapGestureRecognizer(target: self, action: #selector(handleTapToFocus(_:)))
+        view.addGestureRecognizer(tapGesture)
+
+        let pinchGesture = UIPinchGestureRecognizer(target: self, action: #selector(handlePinchZoom(_:)))
+        view.addGestureRecognizer(pinchGesture)
+
+        configureSession()
+    }
+
+    private func configureSession() {
+        guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+                ?? AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: device) else {
             return
         }
-        self.videoDevice = device
+        captureDevice = device
 
-        // Configure continuous autofocus & auto-exposure for crisp close-up & stylized QR scanning
-        if (try? device.lockForConfiguration()) != nil {
+        session.beginConfiguration()
+        if session.canSetSessionPreset(.hd1920x1080) {
+            session.sessionPreset = .hd1920x1080
+        } else if session.canSetSessionPreset(.high) {
+            session.sessionPreset = .high
+        }
+
+        guard session.canAddInput(input) else {
+            session.commitConfiguration()
+            return
+        }
+        session.addInput(input)
+
+        // Engine 1: Hardware-accelerated AVCaptureMetadataOutput for fast standard QR & 2D codes
+        let metadataOutput = AVCaptureMetadataOutput()
+        if session.canAddOutput(metadataOutput) {
+            session.addOutput(metadataOutput)
+            metadataOutput.setMetadataObjectsDelegate(self, queue: .main)
+            let desired: [AVMetadataObject.ObjectType] = [.qr, .microQR, .aztec, .dataMatrix, .pdf417]
+            let supported = desired.filter { metadataOutput.availableMetadataObjectTypes.contains($0) }
+            metadataOutput.metadataObjectTypes = supported.isEmpty ? [.qr] : supported
+        }
+
+        // Engine 2: Live Video Frame output for Vision + Inverted / Colored / Stylized QR decoding
+        let videoOutput = AVCaptureVideoDataOutput()
+        videoOutput.alwaysDiscardsLateVideoFrames = true
+        videoOutput.videoSettings = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ]
+        if session.canAddOutput(videoOutput) {
+            session.addOutput(videoOutput)
+            videoOutput.setSampleBufferDelegate(self, queue: visionQueue)
+        }
+
+        session.commitConfiguration()
+
+        // Configure optimal continuous auto-focus & low-light boost for close-up & screen QR codes
+        do {
+            try device.lockForConfiguration()
             if device.isFocusModeSupported(.continuousAutoFocus) {
                 device.focusMode = .continuousAutoFocus
             }
@@ -320,41 +530,22 @@ private final class QRScannerViewController: UIViewController, AVCaptureMetadata
             if device.isExposureModeSupported(.continuousAutoExposure) {
                 device.exposureMode = .continuousAutoExposure
             }
+            if device.isLowLightBoostSupported {
+                device.automaticallyEnablesLowLightBoostWhenAvailable = true
+            }
             device.unlockForConfiguration()
+        } catch {
+            // Non-fatal camera configuration fallback
         }
-
-        session.beginConfiguration()
-        if session.canSetSessionPreset(.high) {
-            session.sessionPreset = .high
-        }
-        session.addInput(input)
-
-        // Output 1: Fast native metadata scanner (supports QR, MicroQR, Aztec, DataMatrix, PDF417)
-        let metadataOutput = AVCaptureMetadataOutput()
-        if session.canAddOutput(metadataOutput) {
-            session.addOutput(metadataOutput)
-            metadataOutput.setMetadataObjectsDelegate(self, queue: .main)
-            let desired: [AVMetadataObject.ObjectType] = [.qr, .microQR, .aztec, .dataMatrix, .pdf417]
-            metadataOutput.metadataObjectTypes = desired.filter { metadataOutput.availableMetadataObjectTypes.contains($0) }
-        }
-
-        // Output 2: Vision multi-pass frame analyzer for styled, colored, rounded-dot, and inverted QR codes
-        let videoOutput = AVCaptureVideoDataOutput()
-        videoOutput.alwaysDiscardsLateVideoFrames = true
-        if session.canAddOutput(videoOutput) {
-            session.addOutput(videoOutput)
-            videoOutput.setSampleBufferDelegate(self, queue: visionQueue)
-        }
-        session.commitConfiguration()
 
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
         layer.frame = view.bounds
         view.layer.addSublayer(layer)
         previewLayer = layer
-        updatePreviewOrientation()
+        updateVideoOrientation()
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        sessionQueue.async { [weak self] in
             self?.session.startRunning()
         }
     }
@@ -362,71 +553,143 @@ private final class QRScannerViewController: UIViewController, AVCaptureMetadata
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         previewLayer?.frame = view.bounds
-        updatePreviewOrientation()
+        updateVideoOrientation()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: { [weak self] _ in
+            self?.previewLayer?.frame = CGRect(origin: .zero, size: size)
+            self?.updateVideoOrientation()
+        })
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         setTorch(enabled: false)
-        if session.isRunning {
-            session.stopRunning()
+        sessionQueue.async { [weak self] in
+            guard let self, self.session.isRunning else { return }
+            self.session.stopRunning()
         }
     }
 
     func setTorch(enabled: Bool) {
-        guard let device = videoDevice, device.hasTorch else { return }
-        if (try? device.lockForConfiguration()) != nil {
-            device.torchMode = enabled ? .on : .off
+        guard let device = captureDevice, device.hasTorch else { return }
+        do {
+            try device.lockForConfiguration()
+            if enabled && device.isTorchModeSupported(.on) {
+                try device.setTorchModeOn(level: AVCaptureDevice.maxAvailableTorchLevel)
+            } else if device.isTorchModeSupported(.off) {
+                device.torchMode = .off
+            }
             device.unlockForConfiguration()
+        } catch {
+            // Ignore torch errors on devices without flash
         }
     }
 
-    private func updatePreviewOrientation() {
+    private func updateVideoOrientation() {
         guard let connection = previewLayer?.connection else { return }
+        let interfaceOrientation = view.window?.windowScene?.interfaceOrientation ?? .portrait
         let angle: CGFloat
-        switch view.window?.windowScene?.interfaceOrientation {
-        case .landscapeLeft: angle = 180
-        case .landscapeRight: angle = 0
-        case .portraitUpsideDown: angle = 270
-        default: angle = 90
+        switch interfaceOrientation {
+        case .landscapeRight:
+            angle = 0
+        case .landscapeLeft:
+            angle = 180
+        case .portraitUpsideDown:
+            angle = 270
+        default:
+            angle = 90
         }
         if connection.isVideoRotationAngleSupported(angle) {
             connection.videoRotationAngle = angle
         }
     }
 
-    private func deliverResult(_ value: String) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self, !self.hasDetected else { return }
-            self.hasDetected = true
-            self.setTorch(enabled: false)
-            self.session.stopRunning()
-            self.onDetect?(value)
+    @objc private func handleTapToFocus(_ gesture: UITapGestureRecognizer) {
+        guard let device = captureDevice, let previewLayer else { return }
+        let location = gesture.location(in: view)
+        let focusPoint = previewLayer.captureDevicePointConverted(fromLayerPoint: location)
+        do {
+            try device.lockForConfiguration()
+            if device.isFocusPointOfInterestSupported {
+                device.focusPointOfInterest = focusPoint
+                if device.isFocusModeSupported(.autoFocus) {
+                    device.focusMode = .autoFocus
+                }
+            }
+            if device.isExposurePointOfInterestSupported {
+                device.exposurePointOfInterest = focusPoint
+                if device.isExposureModeSupported(.continuousAutoExposure) {
+                    device.exposureMode = .continuousAutoExposure
+                }
+            }
+            device.unlockForConfiguration()
+        } catch {}
+    }
+
+    @objc private func handlePinchZoom(_ gesture: UIPinchGestureRecognizer) {
+        guard let device = captureDevice else { return }
+        let maxZoom = min(device.activeFormat.videoMaxZoomFactor, 5.0)
+        if gesture.state == .began {
+            currentZoomFactor = device.videoZoomFactor
+        } else if gesture.state == .changed {
+            let desired = max(1.0, min(currentZoomFactor * gesture.scale, maxZoom))
+            do {
+                try device.lockForConfiguration()
+                device.videoZoomFactor = desired
+                device.unlockForConfiguration()
+            } catch {}
         }
     }
 
-    func metadataOutput(
+    private func completeDetection(with value: String) {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, detectionGate.claimDetection() else { return }
+
+        setTorch(enabled: false)
+        sessionQueue.async { [weak self] in
+            self?.session.stopRunning()
+        }
+        let feedback = UINotificationFeedbackGenerator()
+        feedback.notificationOccurred(.success)
+        onDetect?(trimmed)
+    }
+
+    // MARK: - AVCaptureMetadataOutputObjectsDelegate
+
+    nonisolated func metadataOutput(
         _ output: AVCaptureMetadataOutput,
         didOutput metadataObjects: [AVMetadataObject],
         from connection: AVCaptureConnection
     ) {
-        guard !hasDetected,
-              let first = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
-              let value = first.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !value.isEmpty else { return }
-        deliverResult(value)
+        for obj in metadataObjects {
+            if let readable = obj as? AVMetadataMachineReadableCodeObject,
+               let value = readable.stringValue,
+               !value.isEmpty {
+                DispatchQueue.main.async { [weak self] in
+                    self?.completeDetection(with: value)
+                }
+                return
+            }
+        }
     }
 
-    func captureOutput(
+    // MARK: - AVCaptureVideoDataOutputSampleBufferDelegate (Multi-Pass Vision Fallback)
+
+    nonisolated func captureOutput(
         _ output: AVCaptureOutput,
         didOutput sampleBuffer: CMSampleBuffer,
         from connection: AVCaptureConnection
     ) {
-        frameCounter += 1
-        guard frameCounter % 4 == 0,
-              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        if let decoded = VisionQRDecoder.decode(pixelBuffer: pixelBuffer) {
-            deliverResult(decoded)
+        let now = CACurrentMediaTime()
+        guard detectionGate.shouldRunVisionCheck(now: now, minInterval: 0.22) else { return }
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        if let decoded = QRCodeImageDecoder.decode(from: pixelBuffer) {
+            DispatchQueue.main.async { [weak self] in
+                self?.completeDetection(with: decoded)
+            }
         }
     }
 }

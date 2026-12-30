@@ -1,3 +1,5 @@
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 import XCTest
 @testable import ParrotWeb
@@ -548,5 +550,47 @@ final class ParrotWebTests: XCTestCase {
         // Color <-> Hex round-trip for SwiftUI ColorPicker accent chooser
         let orangeHex = Color(hex: "#FF6B00").toHexString()
         XCTAssertEqual(orangeHex, "#FF6B00")
+    }
+
+    func testUniversalQRCodeDecoderStandardInvertedAndColored() {
+        let payload = "https://parrotweb.example/qr-test?mode=universal"
+        let context = CIContext()
+        let generator = CIFilter.qrCodeGenerator()
+        generator.message = Data(payload.utf8)
+        generator.correctionLevel = "H"
+        guard let rawQR = generator.outputImage else {
+            XCTFail("Failed to generate base QR image")
+            return
+        }
+        let scaled = rawQR.transformed(by: CGAffineTransform(scaleX: 12, y: 12))
+
+        // 1. Standard black-on-white QR code
+        guard let standardCG = context.createCGImage(scaled, from: scaled.extent) else {
+            XCTFail("Failed to render standard QR")
+            return
+        }
+        XCTAssertEqual(QRCodeImageDecoder.decode(from: standardCG), payload)
+
+        // 2. Inverted white-on-black QR code (dark mode screen)
+        let invert = CIFilter.colorInvert()
+        invert.inputImage = scaled
+        if let invertedCI = invert.outputImage,
+           let invertedCG = context.createCGImage(invertedCI, from: invertedCI.extent) {
+            XCTAssertEqual(QRCodeImageDecoder.decode(from: invertedCG), payload)
+        } else {
+            XCTFail("Failed to render inverted QR")
+        }
+
+        // 3. Colored / styled QR code (indigo modules on soft light-blue background)
+        let falseColor = CIFilter.falseColor()
+        falseColor.inputImage = scaled
+        falseColor.color0 = CIColor(red: 0.18, green: 0.25, blue: 0.65, alpha: 1.0)
+        falseColor.color1 = CIColor(red: 0.85, green: 0.92, blue: 1.0, alpha: 1.0)
+        if let coloredCI = falseColor.outputImage,
+           let coloredCG = context.createCGImage(coloredCI, from: coloredCI.extent) {
+            XCTAssertEqual(QRCodeImageDecoder.decode(from: coloredCG), payload)
+        } else {
+            XCTFail("Failed to render colored QR")
+        }
     }
 }

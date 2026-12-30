@@ -14,21 +14,6 @@ struct IPhoneBrowserShell: View {
         return tab.chromeCollapseProgress
     }
 
-    private func beginEditingOmnibox() {
-        model.isFullscreenChromeHidden = false
-        model.activeTab?.expandChrome()
-        model.syncOmniboxFromActiveTab()
-        isEditingOmnibox = true
-        DispatchQueue.main.async {
-            isOmniboxFocused = true
-        }
-    }
-
-    private func endEditingOmnibox() {
-        isOmniboxFocused = false
-        isEditingOmnibox = false
-    }
-
     var body: some View {
         let mode = model.activeMode
         let modeTint = ThemePalette.modeTint(for: mode, accent: settings.accentColor)
@@ -83,12 +68,17 @@ struct IPhoneBrowserShell: View {
         .animation(settings.reducedMotion ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)
         .onChange(of: model.shouldFocusOmnibox) { _, shouldFocus in
             if shouldFocus {
-                beginEditingOmnibox()
+                model.isFullscreenChromeHidden = false
+                model.activeTab?.expandChrome()
+                isEditingOmnibox = true
+                DispatchQueue.main.async {
+                    isOmniboxFocused = true
+                }
                 model.shouldFocusOmnibox = false
             }
         }
-        .onChange(of: isOmniboxFocused) { wasFocused, nowFocused in
-            if wasFocused && !nowFocused {
+        .onChange(of: isOmniboxFocused) { _, focused in
+            if !focused {
                 isEditingOmnibox = false
             }
         }
@@ -114,6 +104,28 @@ struct IPhoneBrowserShell: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            if let urlString = tab.url?.absoluteString {
+                Button {
+                    UIPasteboard.general.string = urlString
+                    model.showToast("URL copied")
+                } label: {
+                    Label("Copy URL", systemImage: "doc.on.doc")
+                }
+            }
+            Button {
+                _ = model.pasteAndGo()
+            } label: {
+                Label("Paste and Go", systemImage: "doc.on.clipboard")
+            }
+            if let url = tab.url {
+                Button {
+                    model.activeSheet = .share(url)
+                } label: {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+        }
     }
 
     private func compactChrome(mode: BrowsingMode, modeTint: Color, chromeBg: Color) -> some View {
@@ -126,7 +138,7 @@ struct IPhoneBrowserShell: View {
                     .frame(height: 2)
             }
 
-            // Clean Address Bar pill with swipe tab switching & Paste & Go
+            // Clean Address Bar pill with reliable long-press Copy URL, normal keyboard & swipe tab switching
             HStack(spacing: 8) {
                 Button {
                     model.activeSheet = .certificate
@@ -146,32 +158,50 @@ struct IPhoneBrowserShell: View {
                         .focused($isOmniboxFocused)
                         .environment(\.layoutDirection, .leftToRight)
                         .onAppear {
+                            isOmniboxFocused = true
+                        }
+                        .onSubmit {
+                            model.submitOmnibox(model.omniboxText)
+                            isOmniboxFocused = false
+                            isEditingOmnibox = false
+                        }
+                } else {
+                    Text(model.omniboxText.isEmpty ? L10n.t("search_or_url", lang: settings.effectiveLanguageCode) : model.omniboxText)
+                        .foregroundStyle(model.omniboxText.isEmpty ? .secondary : .primary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .environment(\.layoutDirection, .leftToRight)
+                        .onTapGesture {
+                            isEditingOmnibox = true
                             DispatchQueue.main.async {
                                 isOmniboxFocused = true
                             }
                         }
-                        .onSubmit {
-                            model.submitOmnibox(model.omniboxText)
-                            endEditingOmnibox()
-                        }
+                }
 
-                    if let currentURL = model.activeTab?.url?.absoluteString, !currentURL.isEmpty {
+                if isEditingOmnibox {
+                    if let urlString = model.activeTab?.url?.absoluteString, !urlString.isEmpty {
                         Button {
-                            UIPasteboard.general.string = currentURL
+                            UIPasteboard.general.string = urlString
                             model.showToast("URL copied")
                         } label: {
                             Image(systemName: "doc.on.doc")
                                 .font(.caption.weight(.semibold))
-                                .padding(.horizontal, 6)
+                                .padding(.horizontal, 7)
                                 .padding(.vertical, 4)
-                                .background(Color.primary.opacity(0.08), in: Capsule())
+                                .background(modeTint.opacity(0.14), in: Capsule())
+                                .foregroundStyle(modeTint)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Copy URL")
                     }
 
                     Button {
                         if model.pasteAndGo() {
-                            endEditingOmnibox()
+                            isOmniboxFocused = false
+                            isEditingOmnibox = false
                         }
                     } label: {
                         Image(systemName: "doc.on.clipboard")
@@ -191,21 +221,6 @@ struct IPhoneBrowserShell: View {
                         .buttonStyle(.plain)
                     }
                 } else {
-                    Text(
-                        model.activeTab?.url != nil
-                            ? URLResolver.displayHost(for: model.activeTab?.url)
-                            : L10n.t("search_or_url", lang: settings.effectiveLanguageCode)
-                    )
-                    .font(.subheadline)
-                    .foregroundStyle(model.activeTab?.url != nil ? .primary : .secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .environment(\.layoutDirection, .leftToRight)
-                    .onTapGesture {
-                        beginEditingOmnibox()
-                    }
-
                     Button {
                         if model.activeTab?.isLoading == true {
                             model.activeTab?.stopLoading()
@@ -222,44 +237,42 @@ struct IPhoneBrowserShell: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .contentShape(Capsule())
-            .contentShape(.contextMenuPreview, Capsule())
-            .liquidGlassCapsule(tint: isEditingOmnibox ? modeTint : .clear, tintOpacity: isEditingOmnibox ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4, interactive: false)
+            .liquidGlassCapsule(
+                tint: isEditingOmnibox ? modeTint : .clear,
+                tintOpacity: isEditingOmnibox ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4,
+                interactive: false
+            )
             .contextMenu {
-                if let url = model.activeTab?.url {
+                if let urlString = model.activeTab?.url?.absoluteString ?? (model.omniboxText.isEmpty ? nil : model.omniboxText) {
                     Button {
-                        UIPasteboard.general.string = url.absoluteString
+                        UIPasteboard.general.string = urlString
                         model.showToast("URL copied")
                     } label: {
                         Label("Copy URL", systemImage: "doc.on.doc")
                     }
-                    Button {
-                        model.shareItems = [url]
-                    } label: {
-                        Label("Share Link", systemImage: "square.and.arrow.up")
-                    }
-                    Button {
-                        model.activeSheet = .sendTab
-                    } label: {
-                        Label("Send Tab to Device", systemImage: "paperplane")
-                    }
-                    Button {
-                        model.activeSheet = .qrGenerator(url: url.absoluteString, title: model.activeTab?.title ?? url.host ?? "Link")
-                    } label: {
-                        Label("Create QR Code", systemImage: "qrcode")
-                    }
-                    Divider()
                 }
                 Button {
                     _ = model.pasteAndGo()
                 } label: {
                     Label("Paste and Go", systemImage: "doc.on.clipboard")
                 }
+                if let url = model.activeTab?.url {
+                    Button {
+                        model.activeSheet = .share(url)
+                    } label: {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        model.activeSheet = .qrGenerator
+                    } label: {
+                        Label("Create QR Code", systemImage: "qrcode")
+                    }
+                }
             }
             .simultaneousGesture(
-                DragGesture(minimumDistance: 32)
+                DragGesture(minimumDistance: 28)
                     .onEnded { value in
-                        if !isEditingOmnibox && !isOmniboxFocused && abs(value.translation.width) > abs(value.translation.height) * 1.4 {
+                        if abs(value.translation.width) > abs(value.translation.height) {
                             let step = value.translation.width < 0 ? 1 : -1
                             model.switchAdjacentTab(step: settings.isRTL ? -step : step)
                         }
