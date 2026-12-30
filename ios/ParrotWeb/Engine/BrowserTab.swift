@@ -17,6 +17,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     @Published var estimatedProgress: Double = 0
     @Published var isSecure: Bool = true
     @Published var certificateInfo: SecurityCertificateInfo?
+    @Published var loadError: WebLoadError?
+    private var allowInsecureHTTPHost: String?
     @Published var snapshotImage: UIImage?
     @Published var faviconImage: UIImage?
     @Published var faviconURL: URL?
@@ -191,6 +193,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
 
     func load(url: URL) {
         self.url = url
+        self.loadError = nil
         self.isTranslated = false
         self.translatedLanguageCode = nil
         self.readerModeEnabled = false
@@ -204,6 +207,11 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             request.setValue("1", forHTTPHeaderField: "Sec-GPC")
         }
         webView.load(request)
+    }
+
+    func loadOverHTTPAllowingInsecure(_ url: URL) {
+        self.allowInsecureHTTPHost = url.host?.lowercased()
+        load(url: url)
     }
 
     func expandChrome() {
@@ -653,9 +661,12 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 // Never cancel & re-GET non-GET requests (POST login forms, SAML assertions, OAuth callbacks)
                 // and never rewrite OAuth/SSO URLs so auth state & browser security checks stay 100% intact.
                 let method = (navigationAction.request.httpMethod ?? "GET").uppercased()
+                let isExplicitHTTPBypass = (targetURL.scheme?.lowercased() == "http")
+                    && (targetURL.host?.lowercased() == self.allowInsecureHTTPHost)
                 if method == "GET",
                    navigationAction.targetFrame?.isMainFrame == true,
-                   !URLResolver.isOAuthURL(targetURL) {
+                   !URLResolver.isOAuthURL(targetURL),
+                   !isExplicitHTTPBypass {
                     let httpsOnly = settings?.httpsOnlyEnabled ?? false
                     var sanitized = URLResolver.sanitizeURL(targetURL, mode: self.mode, httpsOnly: httpsOnly)
                     if self.mode == .normal && (settings?.stripTrackingParamsNormalMode ?? false) {
@@ -710,6 +721,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     nonisolated func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         Task { @MainActor in
             guard webView === self.webView else { return }
+            self.loadError = nil
             // Auto-expand toolbars when navigating to a new page (e.g. tapping a link like "More")
             self.chromeCollapseProgress = 0
             self.isChromeCollapsed = false
@@ -719,6 +731,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task { @MainActor in
             guard webView === self.webView else { return }
+            self.loadError = nil
             self.refreshControl?.endRefreshing()
             self.inspectServerTrust()
             let host = webView.url?.host
@@ -750,6 +763,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         Task { @MainActor in
             guard webView === self.webView else { return }
             self.refreshControl?.endRefreshing()
+            if !WebLoadError.shouldIgnore(error) {
+                self.loadError = WebLoadError.classify(error, failingURL: self.url ?? webView.url)
+            }
         }
     }
 
@@ -757,6 +773,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         Task { @MainActor in
             guard webView === self.webView else { return }
             self.refreshControl?.endRefreshing()
+            if !WebLoadError.shouldIgnore(error) {
+                self.loadError = WebLoadError.classify(error, failingURL: self.url ?? webView.url)
+            }
         }
     }
 

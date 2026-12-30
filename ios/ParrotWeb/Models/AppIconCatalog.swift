@@ -6,6 +6,8 @@ enum AppIconCategory: String, CaseIterable, Identifiable {
     case gradientGlass = "Gradient & Glass"
     case artistic = "Artistic & Stylized"
     case themed = "Themed & Modes"
+    case momoCute = "Momo Cute Style"
+    case retroStyle = "Retro Styles"
 
     var id: String { rawValue }
 }
@@ -58,7 +60,18 @@ struct AppIconOption: Identifiable, Hashable, Codable {
         AppIconOption(id: "retro_mac", title: "Retro 90s Mac", categoryRaw: AppIconCategory.themed.rawValue, alternateIconName: "AppIcon_retro_mac", previewAssetName: "IconPreview_retro_mac"),
         AppIconOption(id: "pastel_kawaii", title: "Pastel Kawaii", categoryRaw: AppIconCategory.themed.rawValue, alternateIconName: "AppIcon_pastel_kawaii", previewAssetName: "IconPreview_pastel_kawaii"),
         AppIconOption(id: "forest_camo", title: "Forest Camo", categoryRaw: AppIconCategory.themed.rawValue, alternateIconName: "AppIcon_forest_camo", previewAssetName: "IconPreview_forest_camo"),
-        AppIconOption(id: "matrix_terminal", title: "Matrix Terminal", categoryRaw: AppIconCategory.themed.rawValue, alternateIconName: "AppIcon_matrix_terminal", previewAssetName: "IconPreview_matrix_terminal")
+        AppIconOption(id: "matrix_terminal", title: "Matrix Terminal", categoryRaw: AppIconCategory.themed.rawValue, alternateIconName: "AppIcon_matrix_terminal", previewAssetName: "IconPreview_matrix_terminal"),
+
+        // Momo Cute Style Variants (3)
+        AppIconOption(id: "momo_chibi", title: "Momo Chibi Parrot", categoryRaw: AppIconCategory.momoCute.rawValue, alternateIconName: "AppIcon_momo_chibi", previewAssetName: "IconPreview_momo_chibi"),
+        AppIconOption(id: "momo_sleepy", title: "Momo Sleepy Cozy", categoryRaw: AppIconCategory.momoCute.rawValue, alternateIconName: "AppIcon_momo_sleepy", previewAssetName: "IconPreview_momo_sleepy"),
+        AppIconOption(id: "momo_berry", title: "Momo Berry Boba", categoryRaw: AppIconCategory.momoCute.rawValue, alternateIconName: "AppIcon_momo_berry", previewAssetName: "IconPreview_momo_berry"),
+
+        // Retro Style Variants (4)
+        AppIconOption(id: "retro_synthwave", title: "Retro 80s Synthwave", categoryRaw: AppIconCategory.retroStyle.rawValue, alternateIconName: "AppIcon_retro_synthwave", previewAssetName: "IconPreview_retro_synthwave"),
+        AppIconOption(id: "retro_arcade_16bit", title: "Retro 16-Bit Arcade", categoryRaw: AppIconCategory.retroStyle.rawValue, alternateIconName: "AppIcon_retro_arcade_16bit", previewAssetName: "IconPreview_retro_arcade_16bit"),
+        AppIconOption(id: "retro_vintage_70s", title: "Retro 1970s Badge", categoryRaw: AppIconCategory.retroStyle.rawValue, alternateIconName: "AppIcon_retro_vintage_70s", previewAssetName: "IconPreview_retro_vintage_70s"),
+        AppIconOption(id: "retro_mac_1bit", title: "Retro 1-Bit Mac", categoryRaw: AppIconCategory.retroStyle.rawValue, alternateIconName: "AppIcon_retro_mac_1bit", previewAssetName: "IconPreview_retro_mac_1bit")
     ]
 
     static func option(forID id: String) -> AppIconOption {

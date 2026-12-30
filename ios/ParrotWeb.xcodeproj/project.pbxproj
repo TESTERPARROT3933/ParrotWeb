@@ -42,6 +42,7 @@
 		A20000360000000000000001 /* BrowserAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000360000000000000001 /* BrowserAccount.swift */; };
 		A20000370000000000000001 /* AccountStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000370000000000000001 /* AccountStore.swift */; };
 		A20000380000000000000001 /* AccountSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000380000000000000001 /* AccountSheet.swift */; };
+		A20000390000000000000001 /* WebErrorPageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000390000000000000001 /* WebErrorPageView.swift */; };
 		A20000260000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A30000260000000000000001 /* Assets.xcassets */; };
 		B20000010000000000000001 /* ParrotWebTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000010000000000000001 /* ParrotWebTests.swift */; };
 /* End PBXBuildFile section */
@@ -96,6 +97,7 @@
 		A30000360000000000000001 /* BrowserAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserAccount.swift; sourceTree = "<group>"; };
 		A30000370000000000000001 /* AccountStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountStore.swift; sourceTree = "<group>"; };
 		A30000380000000000000001 /* AccountSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSheet.swift; sourceTree = "<group>"; };
+		A30000390000000000000001 /* WebErrorPageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebErrorPageView.swift; sourceTree = "<group>"; };
 		B30000000000000000000001 /* ParrotWebTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ParrotWebTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B30000010000000000000001 /* ParrotWebTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ParrotWebTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -197,6 +199,7 @@
 				A30000170000000000000001 /* NewTabHomeView.swift */,
 				A30000180000000000000001 /* TabSwitcherView.swift */,
 				A30000190000000000000001 /* SidePanelView.swift */,
+				A30000390000000000000001 /* WebErrorPageView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -381,6 +384,7 @@
 				A20000360000000000000001 /* BrowserAccount.swift in Sources */,
 				A20000370000000000000001 /* AccountStore.swift in Sources */,
 				A20000380000000000000001 /* AccountSheet.swift in Sources */,
+				A20000390000000000000001 /* WebErrorPageView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

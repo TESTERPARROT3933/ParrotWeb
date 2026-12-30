@@ -305,14 +305,50 @@ final class ParrotWebTests: XCTestCase {
     // MARK: - 30 Custom App Icons, Settings Backup, PC Sync, Default Browser & Localization
 
     func testThirtyCustomAppIconsCatalog() {
-        XCTAssertEqual(AppIconOption.all.count, 30)
-        XCTAssertEqual(Set(AppIconOption.all.map(\.id)).count, 30)
+        XCTAssertEqual(AppIconOption.all.count, 37)
+        XCTAssertEqual(Set(AppIconOption.all.map(\.id)).count, 37)
         XCTAssertEqual(AppIconOption.all.filter { $0.alternateIconName == nil }.count, 1)
-        XCTAssertEqual(AppIconOption.all.filter { $0.alternateIconName != nil }.count, 29)
+        XCTAssertEqual(AppIconOption.all.filter { $0.alternateIconName != nil }.count, 36)
         XCTAssertEqual(AppIconOption.options(in: .classic).count, 10)
         XCTAssertEqual(AppIconOption.options(in: .gradientGlass).count, 6)
         XCTAssertEqual(AppIconOption.options(in: .artistic).count, 8)
         XCTAssertEqual(AppIconOption.options(in: .themed).count, 6)
+        XCTAssertEqual(AppIconOption.options(in: .momoCute).count, 3)
+        XCTAssertEqual(AppIconOption.options(in: .retroStyle).count, 4)
+    }
+
+    func testWebLoadErrorClassification() {
+        let cancelled = NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)
+        XCTAssertTrue(WebLoadError.shouldIgnore(cancelled))
+
+        let frameInterrupted = NSError(domain: "WebKitErrorDomain", code: 102)
+        XCTAssertTrue(WebLoadError.shouldIgnore(frameInterrupted))
+
+        let offline = WebLoadError.classify(
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet),
+            failingURL: URL(string: "https://example.com")
+        )
+        XCTAssertEqual(offline.category, .offline)
+        XCTAssertFalse(offline.canRetryOverHTTP)
+
+        let dns = WebLoadError.classify(
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotFindHost),
+            failingURL: URL(string: "https://nonexistent.invalid")
+        )
+        XCTAssertEqual(dns.category, .dnsNotFound)
+
+        let ssl = WebLoadError.classify(
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted),
+            failingURL: URL(string: "https://badssl.example.com")
+        )
+        XCTAssertEqual(ssl.category, .sslSecurity)
+        XCTAssertTrue(ssl.canRetryOverHTTP)
+
+        let timeout = WebLoadError.classify(
+            NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut),
+            failingURL: URL(string: "https://slow.example.com")
+        )
+        XCTAssertEqual(timeout.category, .timedOut)
     }
 
     @MainActor

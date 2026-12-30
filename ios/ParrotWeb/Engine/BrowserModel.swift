@@ -322,6 +322,7 @@ final class BrowserModel: ObservableObject {
             httpsOnlyEnabled: settings.httpsOnlyEnabled,
             defaultZoom: settings.defaultZoom,
             languageCode: settings.languageCode,
+            selectedAppIconID: settings.selectedAppIconID,
             bookmarks: bookmarks.prefix(300).map {
                 PCSettingsSnapshot.SyncBookmark(title: $0.title, urlString: $0.urlString, folder: $0.folder)
             },
@@ -356,7 +357,12 @@ final class BrowserModel: ObservableObject {
         importOpenTabs: Bool,
         importAllowlist: Bool
     ) {
+        var addedBookmarks = 0
+        var addedHistory = 0
+        var addedTabs = 0
+
         if let snap = bundle.snapshot {
+            let bmBefore = bookmarks.count
             applyPCSettingsSnapshot(
                 snap,
                 importSettings: importSettings,
@@ -364,12 +370,14 @@ final class BrowserModel: ObservableObject {
                 importQuickDials: importQuickDials,
                 importAllowlist: importAllowlist
             )
+            addedBookmarks = max(0, bookmarks.count - bmBefore)
         }
         if importHistory, let hist = bundle.history, !hist.isEmpty {
             let existing = Set(history.map(\.urlString))
             for item in hist where !existing.contains(item.urlString) {
                 let host = item.host ?? (URL(string: item.urlString)?.host ?? "")
                 history.append(HistoryEntry(title: item.title, urlString: item.urlString, host: host, visitedAt: Date()))
+                addedHistory += 1
             }
             persistence.saveHistory(history)
         }
@@ -377,10 +385,17 @@ final class BrowserModel: ObservableObject {
             for t in openTabs.prefix(20) {
                 if let url = URL(string: t.url) {
                     _ = createTab(mode: .normal, url: url, select: false)
+                    addedTabs += 1
                 }
             }
         }
-        showToast("Imported from \(bundle.deviceName ?? "Device")")
+        let summaryParts: [String] = [
+            addedTabs > 0 ? "\(addedTabs) tab(s)" : nil,
+            addedBookmarks > 0 ? "\(addedBookmarks) bookmark(s)" : nil,
+            addedHistory > 0 ? "\(addedHistory) history" : nil
+        ].compactMap { $0 }
+        let detail = summaryParts.isEmpty ? "settings" : summaryParts.joined(separator: ", ")
+        showToast("Imported \(detail) from \(bundle.deviceName ?? "Device")")
     }
 
     // MARK: - Tab Management
@@ -857,6 +872,9 @@ final class BrowserModel: ObservableObject {
             }
             if let lang = snapshot.languageCode, !lang.isEmpty {
                 settings.languageCode = lang
+            }
+            if let iconID = snapshot.selectedAppIconID, !iconID.isEmpty {
+                settings.selectedAppIconID = iconID
             }
         }
 

@@ -121,7 +121,7 @@ struct SettingsView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(L10n.t("app_icon", lang: lang))
-                        Text("\(currentIcon.title) (30 styles)")
+                        Text("\(currentIcon.title) (\(AppIconOption.all.count) styles)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

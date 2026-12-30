@@ -71,6 +71,11 @@ struct WebPaneView: View {
                 WebViewRepresentable(tab: tab)
                     .id("web-\(tab.id.uuidString)")
                     .ignoresSafeArea(.container, edges: model.isFullscreenChromeHidden ? [.top, .bottom] : [.bottom])
+
+                if let loadError = tab.loadError {
+                    WebErrorPageView(error: loadError, tab: tab, model: model, settings: settings)
+                        .transition(.opacity)
+                }
             }
 
             if isPrimary && model.isFindBarVisible && tab.url != nil {

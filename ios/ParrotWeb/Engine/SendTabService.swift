@@ -62,6 +62,7 @@ struct PCSettingsSnapshot: Codable, Equatable {
     var httpsOnlyEnabled: Bool?
     var defaultZoom: Double?
     var languageCode: String?
+    var selectedAppIconID: String?
     var bookmarks: [SyncBookmark]?
     var quickDials: [SyncQuickDial]?
 }
@@ -287,96 +288,101 @@ final class SendTabService: ObservableObject {
         }
     }
 
-    func fetchSettingsSnapshot(from device: DiscoveredDevice) async -> PCSettingsSnapshot? {
-        guard let endpoint = URL(string: "http://\(device.host):\(device.port)/settings-snapshot") else {
-            return nil
+    func refreshDeviceToken(for device: DiscoveredDevice) async -> DiscoveredDevice {
+        guard let healthURL = URL(string: "http://\(device.host):\(device.port)/health") else {
+            return device
         }
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "GET"
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        if !device.token.isEmpty {
-            request.setValue(device.token, forHTTPHeaderField: "X-Parrot-Token")
+        var req = URLRequest(url: healthURL)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.timeoutInterval = 4
+        guard let (data, response) = try? await URLSession.shared.data(for: req),
+              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let freshToken = json["token"] as? String, !freshToken.isEmpty else {
+            return device
         }
-        request.timeoutInterval = 8
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return nil
+        var updated = device
+        updated.token = freshToken
+        if let name = json["name"] as? String, !name.isEmpty { updated.name = name }
+        if let platform = json["platform"] as? String, !platform.isEmpty { updated.platform = platform }
+        updated.lastSeen = Date()
+        if let idx = manualDevices.firstIndex(where: { $0.id == device.id || ($0.host == device.host && $0.port == device.port) }) {
+            manualDevices[idx] = updated
+            if let encoded = try? JSONEncoder().encode(manualDevices) {
+                UserDefaults.standard.set(encoded, forKey: "pw.sendtab.manualDevices")
             }
-            let decoded = try JSONDecoder().decode(PCSettingsSnapshotResponse.self, from: data)
-            return decoded.ok ? decoded.snapshot : nil
-        } catch {
+        }
+        if let idx = discoveredDevices.firstIndex(where: { $0.id == device.id || ($0.host == device.host && $0.port == device.port) }) {
+            discoveredDevices[idx] = updated
+        }
+        return updated
+    }
+
+    private func authorizedGET(path: String, from device: DiscoveredDevice, timeout: TimeInterval = 8) async -> Data? {
+        var target = device
+        if target.token.isEmpty {
+            target = await refreshDeviceToken(for: target)
+        }
+        guard let endpoint = URL(string: "http://\(target.host):\(target.port)\(path)") else { return nil }
+
+        func perform(_ dev: DiscoveredDevice) async -> (Data?, Int) {
+            var request = URLRequest(url: endpoint)
+            request.httpMethod = "GET"
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            if !dev.token.isEmpty {
+                request.setValue(dev.token, forHTTPHeaderField: "X-Parrot-Token")
+            }
+            request.timeoutInterval = timeout
+            do {
+                let (data, response) = try await URLSession.shared.data(for: request)
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                return (data, code)
+            } catch {
+                return (nil, 0)
+            }
+        }
+
+        var (data, status) = await perform(target)
+        if status == 403 {
+            let refreshed = await refreshDeviceToken(for: target)
+            if refreshed.token != target.token && !refreshed.token.isEmpty {
+                (data, status) = await perform(refreshed)
+            }
+        }
+        guard (200..<300).contains(status), let data else { return nil }
+        return data
+    }
+
+    func fetchSettingsSnapshot(from device: DiscoveredDevice) async -> PCSettingsSnapshot? {
+        guard let data = await authorizedGET(path: "/settings-snapshot", from: device, timeout: 8),
+              let decoded = try? JSONDecoder().decode(PCSettingsSnapshotResponse.self, from: data) else {
             return nil
         }
+        return decoded.ok ? decoded.snapshot : nil
     }
 
     func fetchAccountsSnapshot(from device: DiscoveredDevice) async -> PCAccountsSnapshotResponse? {
-        guard let endpoint = URL(string: "http://\(device.host):\(device.port)/accounts-snapshot") else {
+        guard let data = await authorizedGET(path: "/accounts-snapshot", from: device, timeout: 8),
+              let decoded = try? JSONDecoder().decode(PCAccountsSnapshotResponse.self, from: data) else {
             return nil
         }
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "GET"
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        if !device.token.isEmpty {
-            request.setValue(device.token, forHTTPHeaderField: "X-Parrot-Token")
-        }
-        request.timeoutInterval = 8
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return nil
-            }
-            let decoded = try JSONDecoder().decode(PCAccountsSnapshotResponse.self, from: data)
-            return decoded.ok ? decoded : nil
-        } catch {
-            return nil
-        }
+        return decoded.ok ? decoded : nil
     }
 
     func fetchTabsSnapshot(from device: DiscoveredDevice) async -> TabsSnapshotResponse? {
-        guard let endpoint = URL(string: "http://\(device.host):\(device.port)/tabs-snapshot") else {
+        guard let data = await authorizedGET(path: "/tabs-snapshot", from: device, timeout: 8),
+              let decoded = try? JSONDecoder().decode(TabsSnapshotResponse.self, from: data) else {
             return nil
         }
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "GET"
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        if !device.token.isEmpty {
-            request.setValue(device.token, forHTTPHeaderField: "X-Parrot-Token")
-        }
-        request.timeoutInterval = 8
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return nil
-            }
-            let decoded = try JSONDecoder().decode(TabsSnapshotResponse.self, from: data)
-            return decoded.ok ? decoded : nil
-        } catch {
-            return nil
-        }
+        return decoded.ok ? decoded : nil
     }
 
     func fetchDeviceExport(from device: DiscoveredDevice) async -> DeviceExportResponse? {
-        guard let endpoint = URL(string: "http://\(device.host):\(device.port)/device-export") else {
+        guard let data = await authorizedGET(path: "/device-export", from: device, timeout: 12),
+              let decoded = try? JSONDecoder().decode(DeviceExportResponse.self, from: data) else {
             return nil
         }
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "GET"
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        if !device.token.isEmpty {
-            request.setValue(device.token, forHTTPHeaderField: "X-Parrot-Token")
-        }
-        request.timeoutInterval = 10
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return nil
-            }
-            let decoded = try JSONDecoder().decode(DeviceExportResponse.self, from: data)
-            return decoded.ok ? decoded : nil
-        } catch {
-            return nil
-        }
+        return decoded.ok ? decoded : nil
     }
 
     nonisolated static func parsePairingURI(_ raw: String) -> DiscoveredDevice? {
@@ -466,55 +472,59 @@ final class SendTabService: ObservableObject {
         self.httpListener = listener
     }
 
+    nonisolated private func sendHTTPAndClose(_ connection: NWConnection, data: Data) {
+        connection.send(content: data, completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+
     nonisolated private func handleIncomingHTTPConnection(_ connection: NWConnection, healthData: Data) {
         let q = self.queue
         connection.start(queue: q)
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
-            defer { connection.cancel() }
+            guard let self else {
+                connection.cancel()
+                return
+            }
             guard let data, let raw = String(data: data, encoding: .utf8) else {
                 let bad = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                connection.send(content: bad.data(using: .utf8), completion: .idempotent)
+                self.sendHTTPAndClose(connection, data: Data(bad.utf8))
                 return
             }
 
             if raw.hasPrefix("GET /health") {
-                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(healthData.count)\r\nConnection: close\r\n\r\n"
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: \(healthData.count)\r\nConnection: close\r\n\r\n"
                 var resp = Data(head.utf8)
                 resp.append(healthData)
-                connection.send(content: resp, completion: .idempotent)
+                self.sendHTTPAndClose(connection, data: resp)
                 return
             }
 
             if raw.hasPrefix("GET /tabs-snapshot") || raw.hasPrefix("GET /device-export") {
-                let bodyData: Data
-                if let self {
-                    self.cacheLock.lock()
-                    bodyData = raw.hasPrefix("GET /tabs-snapshot")
-                        ? self.cachedTabsSnapshotData
-                        : self.cachedDeviceExportData
-                    self.cacheLock.unlock()
-                } else {
-                    bodyData = Data("{\"ok\":false}".utf8)
-                }
+                self.cacheLock.lock()
+                let bodyData = raw.hasPrefix("GET /tabs-snapshot")
+                    ? self.cachedTabsSnapshotData
+                    : self.cachedDeviceExportData
+                self.cacheLock.unlock()
                 let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: \(bodyData.count)\r\nConnection: close\r\n\r\n"
                 var resp = Data(head.utf8)
                 resp.append(bodyData)
-                connection.send(content: resp, completion: .idempotent)
+                self.sendHTTPAndClose(connection, data: resp)
                 return
             }
 
             guard let payload = Self.parseIncomingHTTPRequest(data),
                   let url = URL(string: payload.url) else {
                 let bad = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                connection.send(content: bad.data(using: .utf8), completion: .idempotent)
+                self.sendHTTPAndClose(connection, data: Data(bad.utf8))
                 return
             }
 
             let ok = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}"
-            connection.send(content: ok.data(using: .utf8), completion: .idempotent)
+            self.sendHTTPAndClose(connection, data: Data(ok.utf8))
 
             Task { @MainActor in
-                self?.incomingTab = IncomingTabEvent(
+                self.incomingTab = IncomingTabEvent(
                     url: url,
                     title: payload.title,
                     senderName: payload.senderName
