@@ -90,7 +90,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         config.preferences.isElementFullscreenEnabled = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
-        config.applicationNameForUserAgent = "Version/18.2 Mobile/15E148 Safari/605.1.15"
+        config.applicationNameForUserAgent = "Version/17.6 Safari/605.1.15"
 
         let userContentController = WKUserContentController()
         userContentController.addUserScript(PageScripts.makeTrackerObserverUserScript())
@@ -346,10 +346,53 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         webView.pageZoom = clamped
     }
 
+    static func adaptedURL(_ url: URL, for contentMode: SiteContentMode) -> URL {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let host = components.host?.lowercased() else {
+            return url
+        }
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let useDesktop = (contentMode == .desktop) || (contentMode == .auto && isPad)
+        if useDesktop {
+            if host == "m.youtube.com" || host == "mobile.youtube.com" || host == "www.youtube.com" || host == "youtube.com" {
+                let hasMobileParam = (components.queryItems ?? []).contains { $0.name.lowercased() == "app" && $0.value?.lowercased() == "m" }
+                if host == "m.youtube.com" || host == "mobile.youtube.com" || hasMobileParam {
+                    components.host = "www.youtube.com"
+                    var items = (components.queryItems ?? []).filter {
+                        let name = $0.name.lowercased()
+                        return name != "app" && name != "persist_app"
+                    }
+                    items.append(URLQueryItem(name: "app", value: "desktop"))
+                    items.append(URLQueryItem(name: "persist_app", value: "1"))
+                    components.queryItems = items
+                    return components.url ?? url
+                }
+            }
+        } else if contentMode == .mobile {
+            if host == "www.youtube.com" || host == "youtube.com" {
+                components.host = "m.youtube.com"
+                var items = (components.queryItems ?? []).filter {
+                    let name = $0.name.lowercased()
+                    return name != "app" && name != "persist_app"
+                }
+                items.append(URLQueryItem(name: "app", value: "m"))
+                components.queryItems = items
+                return components.url ?? url
+            }
+        }
+        return url
+    }
+
     func applyContentMode(_ mode: SiteContentMode, reloadIfNeeded: Bool = true) {
         contentMode = mode
-        if reloadIfNeeded, webView.url != nil {
-            webView.reload()
+        webView.customUserAgent = Self.authenticSafariUserAgent(for: mode)
+        if reloadIfNeeded, let current = webView.url {
+            let adapted = Self.adaptedURL(current, for: mode)
+            if adapted != current {
+                load(url: adapted)
+            } else {
+                webView.reload()
+            }
         }
     }
 
@@ -611,9 +654,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         let useDesktop = (contentMode == .desktop) || (contentMode == .auto && isPad)
         if useDesktop {
-            // Match authentic iPadOS Safari Desktop UA (includes Mobile/15E148 so servers like
-            // accounts.meta.com/passkey/iframe/assert/ serve HTTP 200 instead of 400 X-Frame-Options: DENY)
-            return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/605.1.15"
+            // Desktop Safari 17.6 UA without Mobile/15E148:
+            // - Keeps Desktop YouTube on www.youtube.com (any Mobile/ token triggers 302 -> m.youtube.com)
+            // - Keeps accounts.meta.com/passkey/iframe/assert/ returning HTTP 200 (Safari 18+ Desktop gets 400 XFO DENY)
+            return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15"
         }
         return "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/605.1.15"
     }
@@ -681,6 +725,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                     var sanitized = URLResolver.sanitizeURL(targetURL, mode: self.mode, httpsOnly: httpsOnly)
                     if self.mode == .normal && (settings?.stripTrackingParamsNormalMode ?? false) {
                         sanitized = URLResolver.stripTrackingParameters(from: sanitized)
+                    }
+                    // Upgrade stuck m.youtube.com tabs/links back to desktop YouTube when Desktop mode is active
+                    if effectiveContentMode == .desktop || (effectiveContentMode == .auto && UIDevice.current.userInterfaceIdiom == .pad) {
+                        sanitized = Self.adaptedURL(sanitized, for: effectiveContentMode)
                     }
                     if sanitized != targetURL {
                         decisionHandler(.cancel, preferences)

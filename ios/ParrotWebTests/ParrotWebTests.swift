@@ -554,15 +554,23 @@ final class ParrotWebTests: XCTestCase {
         XCTAssertEqual(model.tabs.count, tabCountBefore + 1)
         XCTAssertTrue(model.history.contains(where: { $0.urlString == "https://developer.mozilla.org" }))
 
-        // Authentic iPadOS/iOS Safari UA (prevents unsecure browser warnings AND allows accounts.meta.com passkey iframe)
+        // Authentic Safari UA: Desktop uses Version/17.6 without Mobile/ (keeps Desktop YouTube + Meta passkey iframe working)
         let desktopUA = BrowserTab.authenticSafariUserAgent(for: .desktop)
         XCTAssertTrue(desktopUA.contains("Macintosh"))
-        XCTAssertTrue(desktopUA.contains("Mobile/15E148"))
+        XCTAssertFalse(desktopUA.contains("Mobile/"))
         XCTAssertTrue(desktopUA.contains("Safari/605.1.15"))
         let mobileUA = BrowserTab.authenticSafariUserAgent(for: .mobile)
         XCTAssertTrue(mobileUA.contains("iPhone"))
         XCTAssertTrue(mobileUA.contains("Mobile/15E148"))
         XCTAssertTrue(mobileUA.contains("Safari/605.1.15"))
+
+        // Switching YouTube between Mobile and Desktop mode adapts m.youtube.com <-> www.youtube.com cleanly
+        let mobileYT = URL(string: "https://m.youtube.com/watch?v=dQw4w9WgXcQ")!
+        let desktopYT = BrowserTab.adaptedURL(mobileYT, for: .desktop)
+        XCTAssertEqual(desktopYT.host, "www.youtube.com")
+        XCTAssertTrue(desktopYT.absoluteString.contains("app=desktop"))
+        let backToMobileYT = BrowserTab.adaptedURL(URL(string: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")!, for: .mobile)
+        XCTAssertEqual(backToMobileYT.host, "m.youtube.com")
 
         // Color <-> Hex round-trip for SwiftUI ColorPicker accent chooser
         let orangeHex = Color(hex: "#FF6B00").toHexString()
