@@ -88,40 +88,19 @@ enum PageScripts {
     /// `com.apple.developer.web-browser` entitlement), WebKit's Passkey / WebAuthn
     /// `navigator.credentials.get({ publicKey })` hangs indefinitely (causing sites
     /// like Instagram's Passkey screen to spin forever without showing buttons).
-    /// Resolving platform-authenticator availability to `false` and rejecting
-    /// `publicKey` requests promptly with `NotAllowedError` lets Instagram and other
-    /// sites immediately show "Try another way" / Password / 2FA login options.
+    /// Hiding `window.PublicKeyCredential`, reporting all passkey capabilities as
+    /// unavailable, and rejecting `CredentialsContainer.prototype.get/create` for
+    /// `publicKey` with `NotAllowedError` ensures Instagram and other sites skip the
+    /// hanging Passkey sheet and immediately show Password / 2FA login options.
     static let webAuthnFallbackJS = """
     (function() {
       if (window.__pwWebAuthnFallbackInstalled) return;
       window.__pwWebAuthnFallbackInstalled = true;
-      function defineSafe(obj, prop, value) {
-        if (!obj) return;
-        try {
-          Object.defineProperty(obj, prop, {
-            configurable: true,
-            writable: true,
-            value: value
-          });
-        } catch (e) {
-          try { obj[prop] = value; } catch (e2) {}
-        }
-      }
-      function makeNotAllowed() {
-        return Promise.reject(
-          new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError')
-        );
-      }
       try {
         if (typeof window.PublicKeyCredential !== 'undefined') {
-          var pkc = window.PublicKeyCredential;
-          defineSafe(pkc, 'isUserVerifyingPlatformAuthenticatorAvailable', function() {
-            return Promise.resolve(false);
-          });
-          defineSafe(pkc, 'isConditionalMediationAvailable', function() {
-            return Promise.resolve(false);
-          });
-          defineSafe(pkc, 'getClientCapabilities', function() {
+          var PKC = window.PublicKeyCredential;
+          var falsePromise = function() { return Promise.resolve(false); };
+          var emptyCaps = function() {
             return Promise.resolve({
               conditionalCreate: false,
               conditionalGet: false,
@@ -133,50 +112,48 @@ enum PageScripts {
               signalCurrentUserDetails: false,
               signalUnknownCredential: false
             });
-          });
+          };
+          try { Object.defineProperty(PKC, 'isUserVerifyingPlatformAuthenticatorAvailable', { configurable: true, writable: true, value: falsePromise }); } catch (e) {}
+          try { Object.defineProperty(PKC, 'isConditionalMediationAvailable', { configurable: true, writable: true, value: falsePromise }); } catch (e) {}
+          try { Object.defineProperty(PKC, 'getClientCapabilities', { configurable: true, writable: true, value: emptyCaps }); } catch (e) {}
+          try {
+            Object.defineProperty(window, 'PublicKeyCredential', {
+              configurable: true,
+              writable: true,
+              value: undefined
+            });
+          } catch (e) {}
         }
-        var proto = (typeof window.CredentialsContainer !== 'undefined' && window.CredentialsContainer.prototype)
-          ? window.CredentialsContainer.prototype
-          : (navigator.credentials ? Object.getPrototypeOf(navigator.credentials) : null);
-        if (proto) {
-          var protoGet = proto.get;
-          var protoCreate = proto.create;
-          if (typeof protoGet === 'function') {
-            defineSafe(proto, 'get', function(options) {
-              if (options && (options.publicKey || options.mediation === 'conditional')) {
-                return makeNotAllowed();
-              }
-              return protoGet.call(this, options);
+
+        function wrapCredMethod(target, name) {
+          if (!target) return;
+          var desc = Object.getOwnPropertyDescriptor(target, name);
+          var orig = desc && typeof desc.value === 'function' ? desc.value : (typeof target[name] === 'function' ? target[name] : null);
+          if (!orig) return;
+          var wrapped = function(options) {
+            if (options && options.publicKey) {
+              return Promise.reject(new DOMException('Passkeys are not supported in this WebView', 'NotAllowedError'));
+            }
+            return orig.apply(this, arguments);
+          };
+          try {
+            Object.defineProperty(target, name, {
+              configurable: true,
+              writable: true,
+              value: wrapped
             });
+          } catch (e) {
+            try { target[name] = wrapped; } catch (e2) {}
           }
-          if (typeof protoCreate === 'function') {
-            defineSafe(proto, 'create', function(options) {
-              if (options && options.publicKey) {
-                return makeNotAllowed();
-              }
-              return protoCreate.call(this, options);
-            });
-          }
+        }
+
+        if (typeof window.CredentialsContainer !== 'undefined' && window.CredentialsContainer.prototype) {
+          wrapCredMethod(window.CredentialsContainer.prototype, 'get');
+          wrapCredMethod(window.CredentialsContainer.prototype, 'create');
         }
         if (navigator.credentials) {
-          var instGet = navigator.credentials.get ? navigator.credentials.get.bind(navigator.credentials) : null;
-          var instCreate = navigator.credentials.create ? navigator.credentials.create.bind(navigator.credentials) : null;
-          if (instGet) {
-            defineSafe(navigator.credentials, 'get', function(options) {
-              if (options && (options.publicKey || options.mediation === 'conditional')) {
-                return makeNotAllowed();
-              }
-              return instGet(options);
-            });
-          }
-          if (instCreate) {
-            defineSafe(navigator.credentials, 'create', function(options) {
-              if (options && options.publicKey) {
-                return makeNotAllowed();
-              }
-              return instCreate(options);
-            });
-          }
+          wrapCredMethod(navigator.credentials, 'get');
+          wrapCredMethod(navigator.credentials, 'create');
         }
       } catch (e) {}
     })();
