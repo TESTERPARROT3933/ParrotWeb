@@ -86,118 +86,57 @@ enum PageScripts {
 
     /// In sideloaded / non-default-browser WKWebViews (without Apple's restricted
     /// `com.apple.developer.web-browser` entitlement), WebKit's Passkey / WebAuthn
-    /// calls hang indefinitely on sites like Instagram's `two_step_verification`
-    /// screen. Keeping `window.PublicKeyCredential` defined (so React never throws
-    /// `TypeError`), reporting platform/conditional passkey capabilities as `false`,
-    /// and immediately rejecting both `navigator.credentials.get` and `.create` for
-    /// `options.publicKey` with `NotAllowedError` triggers instant password/2FA
-    /// fallback while keeping password autofill, cookies, and normal logins intact.
+    /// `navigator.credentials.get({ publicKey })` hangs indefinitely (causing sites
+    /// like Instagram's Passkey screen to spin forever without showing fallback login).
+    /// Intercepting only `options.publicKey` and rejecting immediately with
+    /// `NotAllowedError` triggers the site's native password/2FA fallback while
+    /// keeping `window.PublicKeyCredential`, password autofill, cookies, and normal
+    /// logins completely intact.
     static let webAuthnFallbackJS = """
     (() => {
-      if (window.__pwPasskeyFallbackInstalled) return;
+      if (!navigator.credentials || window.__pwPasskeyFallbackInstalled) return;
       window.__pwPasskeyFallbackInstalled = true;
 
-      // 1. Report no platform passkey authenticator (keep window.PublicKeyCredential defined)
-      if (typeof window.PublicKeyCredential !== 'undefined' && window.PublicKeyCredential) {
-        const PKC = window.PublicKeyCredential;
-        const resolveFalse = () => Promise.resolve(false);
-        const resolveEmptyCaps = () => Promise.resolve({
-          conditionalCreate: false,
-          conditionalGet: false,
-          hybridTransport: false,
-          passkeyPlatformAuthenticator: false,
-          userVerifyingPlatformAuthenticator: false,
-          relatedOrigins: false,
-          signalAllAcceptedCredentials: false,
-          signalCurrentUserDetails: false,
-          signalUnknownCredential: false
-        });
+      const wrapMethod = (methodName) => {
+        const original = typeof navigator.credentials[methodName] === 'function'
+          ? navigator.credentials[methodName].bind(navigator.credentials)
+          : null;
+        if (!original) return;
 
-        try {
-          PKC.isUserVerifyingPlatformAuthenticatorAvailable = resolveFalse;
-        } catch (e) {
-          try {
-            Object.defineProperty(PKC, 'isUserVerifyingPlatformAuthenticatorAvailable', {
-              configurable: true,
-              writable: true,
-              value: resolveFalse
-            });
-          } catch (e2) {}
-        }
-
-        try {
-          if (typeof PKC.isConditionalMediationAvailable === 'function') {
-            PKC.isConditionalMediationAvailable = resolveFalse;
+        const fallback = function (options) {
+          if (options && options.publicKey) {
+            return Promise.reject(
+              new DOMException('Passkeys are not supported in this WebView.', 'NotAllowedError')
+            );
           }
-        } catch (e) {
-          try {
-            Object.defineProperty(PKC, 'isConditionalMediationAvailable', {
-              configurable: true,
-              writable: true,
-              value: resolveFalse
-            });
-          } catch (e2) {}
-        }
-
-        try {
-          if (typeof PKC.getClientCapabilities === 'function') {
-            PKC.getClientCapabilities = resolveEmptyCaps;
-          }
-        } catch (e) {
-          try {
-            Object.defineProperty(PKC, 'getClientCapabilities', {
-              configurable: true,
-              writable: true,
-              value: resolveEmptyCaps
-            });
-          } catch (e2) {}
-        }
-      }
-
-      // 2. Reject any WebAuthn get() or create() calls with options.publicKey immediately
-      if (navigator.credentials) {
-        const creds = navigator.credentials;
-        const origGet = typeof creds.get === 'function' ? creds.get.bind(creds) : null;
-        const origCreate = typeof creds.create === 'function' ? creds.create.bind(creds) : null;
-
-        const installOverride = (name, origFn) => {
-          const fallbackFn = function (options) {
-            if (options && options.publicKey) {
-              return Promise.reject(
-                new DOMException('Passkeys are not supported in this WebView.', 'NotAllowedError')
-              );
-            }
-            return origFn
-              ? origFn(options)
-              : Promise.reject(new DOMException('Unsupported', 'NotSupportedError'));
-          };
-
-          try {
-            creds[name] = fallbackFn;
-          } catch (e) {
-            try {
-              Object.defineProperty(creds, name, {
-                configurable: true,
-                writable: true,
-                value: fallbackFn
-              });
-            } catch (e2) {
-              if (typeof window.CredentialsContainer !== 'undefined' && window.CredentialsContainer.prototype) {
-                try {
-                  Object.defineProperty(window.CredentialsContainer.prototype, name, {
-                    configurable: true,
-                    writable: true,
-                    value: fallbackFn
-                  });
-                } catch (e3) {}
-              }
-            }
-          }
+          return original(options);
         };
 
-        installOverride('get', origGet);
-        installOverride('create', origCreate);
-      }
+        try {
+          navigator.credentials[methodName] = fallback;
+        } catch (e) {
+          try {
+            Object.defineProperty(navigator.credentials, methodName, {
+              configurable: true,
+              writable: true,
+              value: fallback
+            });
+          } catch (e2) {
+            if (typeof window.CredentialsContainer !== 'undefined' && window.CredentialsContainer.prototype) {
+              try {
+                Object.defineProperty(window.CredentialsContainer.prototype, methodName, {
+                  configurable: true,
+                  writable: true,
+                  value: fallback
+                });
+              } catch (e3) {}
+            }
+          }
+        }
+      };
+
+      wrapMethod('get');
+      wrapMethod('create');
     })();
     """
 

@@ -300,12 +300,8 @@ final class ParrotWebTests: XCTestCase {
         XCTAssertTrue(WebLoadError.shouldIgnore(NSError(domain: NSURLErrorDomain, code: NSURLErrorUnsupportedURL)))
         XCTAssertTrue(WebLoadError.shouldIgnore(NSError(domain: "WebKitErrorDomain", code: 101)))
 
-        // WebAuthn Passkey fallback script reports no platform authenticator and rejects publicKey get/create with NotAllowedError without undefining PublicKeyCredential
+        // WebAuthn Passkey fallback script rejects only options.publicKey with NotAllowedError without breaking PublicKeyCredential
         XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("__pwPasskeyFallbackInstalled"))
-        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("isUserVerifyingPlatformAuthenticatorAvailable"))
-        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("isConditionalMediationAvailable"))
-        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("installOverride('get', origGet)"))
-        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("installOverride('create', origCreate)"))
         XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("options.publicKey"))
         XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("NotAllowedError"))
         XCTAssertFalse(PageScripts.webAuthnFallbackJS.contains("value: undefined"))
@@ -558,12 +554,14 @@ final class ParrotWebTests: XCTestCase {
         XCTAssertEqual(model.tabs.count, tabCountBefore + 1)
         XCTAssertTrue(model.history.contains(where: { $0.urlString == "https://developer.mozilla.org" }))
 
-        // Authentic Safari UA (prevents unsecure browser warnings)
+        // Authentic iPadOS/iOS Safari UA (prevents unsecure browser warnings AND allows accounts.meta.com passkey iframe)
         let desktopUA = BrowserTab.authenticSafariUserAgent(for: .desktop)
         XCTAssertTrue(desktopUA.contains("Macintosh"))
+        XCTAssertTrue(desktopUA.contains("Mobile/15E148"))
         XCTAssertTrue(desktopUA.contains("Safari/605.1.15"))
         let mobileUA = BrowserTab.authenticSafariUserAgent(for: .mobile)
         XCTAssertTrue(mobileUA.contains("iPhone"))
+        XCTAssertTrue(mobileUA.contains("Mobile/15E148"))
         XCTAssertTrue(mobileUA.contains("Safari/605.1.15"))
 
         // Color <-> Hex round-trip for SwiftUI ColorPicker accent chooser

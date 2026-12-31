@@ -90,7 +90,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         config.preferences.isElementFullscreenEnabled = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
-        config.applicationNameForUserAgent = "Version/18.2 Safari/605.1.15"
+        config.applicationNameForUserAgent = "Version/18.2 Mobile/15E148 Safari/605.1.15"
 
         let userContentController = WKUserContentController()
         userContentController.addUserScript(PageScripts.makeTrackerObserverUserScript())
@@ -611,7 +611,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         let isPad = UIDevice.current.userInterfaceIdiom == .pad
         let useDesktop = (contentMode == .desktop) || (contentMode == .auto && isPad)
         if useDesktop {
-            return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15"
+            // Match authentic iPadOS Safari Desktop UA (includes Mobile/15E148 so servers like
+            // accounts.meta.com/passkey/iframe/assert/ serve HTTP 200 instead of 400 X-Frame-Options: DENY)
+            return "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/605.1.15"
         }
         return "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/605.1.15"
     }
