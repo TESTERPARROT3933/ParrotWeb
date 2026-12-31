@@ -302,6 +302,8 @@ final class ParrotWebTests: XCTestCase {
 
         // WebAuthn Passkey fallback script prevents infinite spinner on Instagram Passkey prompt
         XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("isUserVerifyingPlatformAuthenticatorAvailable"))
+        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("getClientCapabilities"))
+        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("CredentialsContainer"))
         XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("NotAllowedError"))
 
         let normalURLs = [

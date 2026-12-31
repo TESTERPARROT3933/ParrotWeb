@@ -95,45 +95,87 @@ enum PageScripts {
     (function() {
       if (window.__pwWebAuthnFallbackInstalled) return;
       window.__pwWebAuthnFallbackInstalled = true;
+      function defineSafe(obj, prop, value) {
+        if (!obj) return;
+        try {
+          Object.defineProperty(obj, prop, {
+            configurable: true,
+            writable: true,
+            value: value
+          });
+        } catch (e) {
+          try { obj[prop] = value; } catch (e2) {}
+        }
+      }
+      function makeNotAllowed() {
+        return Promise.reject(
+          new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError')
+        );
+      }
       try {
         if (typeof window.PublicKeyCredential !== 'undefined') {
-          try {
-            Object.defineProperty(window.PublicKeyCredential, 'isUserVerifyingPlatformAuthenticatorAvailable', {
-              configurable: true,
-              writable: true,
-              value: function() { return Promise.resolve(false); }
+          var pkc = window.PublicKeyCredential;
+          defineSafe(pkc, 'isUserVerifyingPlatformAuthenticatorAvailable', function() {
+            return Promise.resolve(false);
+          });
+          defineSafe(pkc, 'isConditionalMediationAvailable', function() {
+            return Promise.resolve(false);
+          });
+          defineSafe(pkc, 'getClientCapabilities', function() {
+            return Promise.resolve({
+              conditionalCreate: false,
+              conditionalGet: false,
+              hybridTransport: false,
+              passkeyPlatformAuthenticator: false,
+              userVerifyingPlatformAuthenticator: false,
+              relatedOrigins: false,
+              signalAllAcceptedCredentials: false,
+              signalCurrentUserDetails: false,
+              signalUnknownCredential: false
             });
-          } catch (e) {
-            window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = function() { return Promise.resolve(false); };
+          });
+        }
+        var proto = (typeof window.CredentialsContainer !== 'undefined' && window.CredentialsContainer.prototype)
+          ? window.CredentialsContainer.prototype
+          : (navigator.credentials ? Object.getPrototypeOf(navigator.credentials) : null);
+        if (proto) {
+          var protoGet = proto.get;
+          var protoCreate = proto.create;
+          if (typeof protoGet === 'function') {
+            defineSafe(proto, 'get', function(options) {
+              if (options && (options.publicKey || options.mediation === 'conditional')) {
+                return makeNotAllowed();
+              }
+              return protoGet.call(this, options);
+            });
           }
-          try {
-            Object.defineProperty(window.PublicKeyCredential, 'isConditionalMediationAvailable', {
-              configurable: true,
-              writable: true,
-              value: function() { return Promise.resolve(false); }
+          if (typeof protoCreate === 'function') {
+            defineSafe(proto, 'create', function(options) {
+              if (options && options.publicKey) {
+                return makeNotAllowed();
+              }
+              return protoCreate.call(this, options);
             });
-          } catch (e) {
-            window.PublicKeyCredential.isConditionalMediationAvailable = function() { return Promise.resolve(false); };
           }
         }
         if (navigator.credentials) {
-          var origGet = navigator.credentials.get ? navigator.credentials.get.bind(navigator.credentials) : null;
-          var origCreate = navigator.credentials.create ? navigator.credentials.create.bind(navigator.credentials) : null;
-          if (origGet) {
-            navigator.credentials.get = function(options) {
-              if (options && options.publicKey) {
-                return Promise.reject(new DOMException('Passkeys are not available in this WebView', 'NotAllowedError'));
+          var instGet = navigator.credentials.get ? navigator.credentials.get.bind(navigator.credentials) : null;
+          var instCreate = navigator.credentials.create ? navigator.credentials.create.bind(navigator.credentials) : null;
+          if (instGet) {
+            defineSafe(navigator.credentials, 'get', function(options) {
+              if (options && (options.publicKey || options.mediation === 'conditional')) {
+                return makeNotAllowed();
               }
-              return origGet(options);
-            };
+              return instGet(options);
+            });
           }
-          if (origCreate) {
-            navigator.credentials.create = function(options) {
+          if (instCreate) {
+            defineSafe(navigator.credentials, 'create', function(options) {
               if (options && options.publicKey) {
-                return Promise.reject(new DOMException('Passkeys are not available in this WebView', 'NotAllowedError'));
+                return makeNotAllowed();
               }
-              return origCreate(options);
-            };
+              return instCreate(options);
+            });
           }
         }
       } catch (e) {}
