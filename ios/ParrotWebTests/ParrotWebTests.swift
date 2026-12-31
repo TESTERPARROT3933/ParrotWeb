@@ -300,8 +300,12 @@ final class ParrotWebTests: XCTestCase {
         XCTAssertTrue(WebLoadError.shouldIgnore(NSError(domain: NSURLErrorDomain, code: NSURLErrorUnsupportedURL)))
         XCTAssertTrue(WebLoadError.shouldIgnore(NSError(domain: "WebKitErrorDomain", code: 101)))
 
-        // WebAuthn Passkey fallback script rejects only options.publicKey with NotAllowedError without breaking PublicKeyCredential
+        // WebAuthn Passkey fallback script reports no platform authenticator and rejects publicKey get/create with NotAllowedError without undefining PublicKeyCredential
         XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("__pwPasskeyFallbackInstalled"))
+        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("isUserVerifyingPlatformAuthenticatorAvailable"))
+        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("isConditionalMediationAvailable"))
+        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("installOverride('get', origGet)"))
+        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("installOverride('create', origCreate)"))
         XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("options.publicKey"))
         XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("NotAllowedError"))
         XCTAssertFalse(PageScripts.webAuthnFallbackJS.contains("value: undefined"))
