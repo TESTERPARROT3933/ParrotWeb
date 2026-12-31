@@ -87,75 +87,48 @@ enum PageScripts {
     /// In sideloaded / non-default-browser WKWebViews (without Apple's restricted
     /// `com.apple.developer.web-browser` entitlement), WebKit's Passkey / WebAuthn
     /// `navigator.credentials.get({ publicKey })` hangs indefinitely (causing sites
-    /// like Instagram's Passkey screen to spin forever without showing buttons).
-    /// Hiding `window.PublicKeyCredential`, reporting all passkey capabilities as
-    /// unavailable, and rejecting `CredentialsContainer.prototype.get/create` for
-    /// `publicKey` with `NotAllowedError` ensures Instagram and other sites skip the
-    /// hanging Passkey sheet and immediately show Password / 2FA login options.
+    /// like Instagram's Passkey screen to spin forever without showing fallback login).
+    /// Intercepting only `options.publicKey` and rejecting immediately with
+    /// `NotAllowedError` triggers the site's native password/2FA fallback while
+    /// keeping `window.PublicKeyCredential`, password autofill, cookies, and normal
+    /// logins completely intact.
     static let webAuthnFallbackJS = """
-    (function() {
-      if (window.__pwWebAuthnFallbackInstalled) return;
-      window.__pwWebAuthnFallbackInstalled = true;
-      try {
-        if (typeof window.PublicKeyCredential !== 'undefined') {
-          var PKC = window.PublicKeyCredential;
-          var falsePromise = function() { return Promise.resolve(false); };
-          var emptyCaps = function() {
-            return Promise.resolve({
-              conditionalCreate: false,
-              conditionalGet: false,
-              hybridTransport: false,
-              passkeyPlatformAuthenticator: false,
-              userVerifyingPlatformAuthenticator: false,
-              relatedOrigins: false,
-              signalAllAcceptedCredentials: false,
-              signalCurrentUserDetails: false,
-              signalUnknownCredential: false
-            });
-          };
-          try { Object.defineProperty(PKC, 'isUserVerifyingPlatformAuthenticatorAvailable', { configurable: true, writable: true, value: falsePromise }); } catch (e) {}
-          try { Object.defineProperty(PKC, 'isConditionalMediationAvailable', { configurable: true, writable: true, value: falsePromise }); } catch (e) {}
-          try { Object.defineProperty(PKC, 'getClientCapabilities', { configurable: true, writable: true, value: emptyCaps }); } catch (e) {}
-          try {
-            Object.defineProperty(window, 'PublicKeyCredential', {
-              configurable: true,
-              writable: true,
-              value: undefined
-            });
-          } catch (e) {}
-        }
+    (() => {
+      if (!navigator.credentials || window.__pwPasskeyFallbackInstalled) return;
+      window.__pwPasskeyFallbackInstalled = true;
 
-        function wrapCredMethod(target, name) {
-          if (!target) return;
-          var desc = Object.getOwnPropertyDescriptor(target, name);
-          var orig = desc && typeof desc.value === 'function' ? desc.value : (typeof target[name] === 'function' ? target[name] : null);
-          if (!orig) return;
-          var wrapped = function(options) {
-            if (options && options.publicKey) {
-              return Promise.reject(new DOMException('Passkeys are not supported in this WebView', 'NotAllowedError'));
-            }
-            return orig.apply(this, arguments);
-          };
-          try {
-            Object.defineProperty(target, name, {
-              configurable: true,
-              writable: true,
-              value: wrapped
-            });
-          } catch (e) {
-            try { target[name] = wrapped; } catch (e2) {}
+      const originalGet = navigator.credentials.get.bind(navigator.credentials);
+
+      const fallbackGet = function (options) {
+        if (options && options.publicKey) {
+          return Promise.reject(
+            new DOMException('Passkeys are not supported in this WebView.', 'NotAllowedError')
+          );
+        }
+        return originalGet(options);
+      };
+
+      try {
+        navigator.credentials.get = fallbackGet;
+      } catch (e) {
+        try {
+          Object.defineProperty(navigator.credentials, 'get', {
+            configurable: true,
+            writable: true,
+            value: fallbackGet
+          });
+        } catch (e2) {
+          if (typeof window.CredentialsContainer !== 'undefined' && window.CredentialsContainer.prototype) {
+            try {
+              Object.defineProperty(window.CredentialsContainer.prototype, 'get', {
+                configurable: true,
+                writable: true,
+                value: fallbackGet
+              });
+            } catch (e3) {}
           }
         }
-
-        if (typeof window.CredentialsContainer !== 'undefined' && window.CredentialsContainer.prototype) {
-          wrapCredMethod(window.CredentialsContainer.prototype, 'get');
-          wrapCredMethod(window.CredentialsContainer.prototype, 'create');
-        }
-        if (navigator.credentials) {
-          wrapCredMethod(navigator.credentials, 'get');
-          wrapCredMethod(navigator.credentials, 'create');
-        }
-      } catch (e) {}
+      }
     })();
     """
 

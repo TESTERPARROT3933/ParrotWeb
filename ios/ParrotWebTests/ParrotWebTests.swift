@@ -300,11 +300,11 @@ final class ParrotWebTests: XCTestCase {
         XCTAssertTrue(WebLoadError.shouldIgnore(NSError(domain: NSURLErrorDomain, code: NSURLErrorUnsupportedURL)))
         XCTAssertTrue(WebLoadError.shouldIgnore(NSError(domain: "WebKitErrorDomain", code: 101)))
 
-        // WebAuthn Passkey fallback script prevents infinite spinner on Instagram Passkey prompt
-        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("isUserVerifyingPlatformAuthenticatorAvailable"))
-        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("getClientCapabilities"))
-        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("CredentialsContainer"))
+        // WebAuthn Passkey fallback script rejects only options.publicKey with NotAllowedError without breaking PublicKeyCredential
+        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("__pwPasskeyFallbackInstalled"))
+        XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("options.publicKey"))
         XCTAssertTrue(PageScripts.webAuthnFallbackJS.contains("NotAllowedError"))
+        XCTAssertFalse(PageScripts.webAuthnFallbackJS.contains("value: undefined"))
 
         let normalURLs = [
             "https://en.wikipedia.org/wiki/Swift",

@@ -169,6 +169,7 @@ private struct CompanionWebView: UIViewRepresentable {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = dataStore
         config.allowsInlineMediaPlayback = true
+        config.userContentController.addUserScript(PageScripts.makeWebAuthnFallbackUserScript())
         let view = WKWebView(frame: .zero, configuration: config)
         if let url {
             view.load(URLRequest(url: url))

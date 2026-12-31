@@ -437,6 +437,7 @@ private struct OAuthWebViewRepresentable: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = dataStore
+        config.userContentController.addUserScript(PageScripts.makeWebAuthnFallbackUserScript())
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.load(URLRequest(url: url))
         return webView
