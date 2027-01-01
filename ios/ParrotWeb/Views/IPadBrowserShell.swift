@@ -46,72 +46,91 @@ struct IPadBrowserShell: View {
         let isWebPage = (model.activeTab?.url != nil)
         let isInWebFS = (model.activeTab?.isInWebFullscreen ?? false)
 
-        ZStack(alignment: .top) {
-            // Full-bleed workspace extending behind the status bar & Liquid Glass chrome (no black box)
-            HStack(spacing: 0) {
-                if !isCollapsed && settings.tabBarStyle == .sidebar && model.isSidebarVisible {
-                    verticalSidebar(modeTint: modeTint, chromeBg: chromeBg)
-                        .frame(width: 248)
-                    Divider()
-                }
+        GeometryReader { geo in
+            let topSafeInset = max(24, geo.safeAreaInsets.top)
+            ZStack(alignment: .top) {
+                // Full-bleed workspace extending behind the status bar & Liquid Glass chrome (no black box)
+                HStack(spacing: 0) {
+                    if !isCollapsed && settings.tabBarStyle == .sidebar && model.isSidebarVisible {
+                        verticalSidebar(modeTint: modeTint, chromeBg: chromeBg)
+                            .frame(width: 248)
+                        Divider()
+                    }
 
-                webWorkspaceArea(modeTint: modeTint)
-                    .ignoresSafeArea(.container, edges: (isWebPage && !isInWebFS) ? [.top, .bottom] : [.bottom])
+                    webWorkspaceArea(modeTint: modeTint)
+                        .ignoresSafeArea(.container, edges: (isWebPage && !isInWebFS) ? [.top, .bottom] : [.bottom])
 
-                if !isCollapsed && model.isSidePanelOpen {
-                    Divider()
-                    SidePanelView(model: model)
-                        .frame(width: 312)
+                    if !isCollapsed && model.isSidePanelOpen {
+                        Divider()
+                        SidePanelView(model: model)
+                            .frame(width: 312)
+                    }
                 }
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if !isInWebFS {
-                    VStack(spacing: 0) {
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if !isInWebFS {
                         VStack(spacing: 0) {
-                            if settings.tabBarStyle == .horizontal {
-                                horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
-                                    .frame(height: max(0, tabStripH * (1 - progress)))
-                                    .offset(y: -tabStripH * progress)
-                                    .opacity(tabBarOpacity)
+                            VStack(spacing: 0) {
+                                if settings.tabBarStyle == .horizontal {
+                                    horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
+                                        .frame(height: max(0, tabStripH * (1 - progress)))
+                                        .offset(y: -tabStripH * progress)
+                                        .opacity(tabBarOpacity)
+                                        .clipped()
+                                }
+
+                                topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                                    .frame(height: max(0, barH * (1 - progress)))
+                                    .offset(y: -barH * 0.35 * progress)
+                                    .opacity(fullBarOpacity)
+                                    .allowsHitTesting(progress < 0.5)
                                     .clipped()
                             }
+                            .clipped()
+                            .background {
+                                LiquidGlassBarBackground(
+                                    tint: modeTint,
+                                    tintOpacity: progress >= 0.85 ? max(0.08, glassTintOpacity * 0.85) : glassTintOpacity,
+                                    edge: .top
+                                )
+                            }
 
-                            topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                                .frame(height: max(0, barH * (1 - progress)))
-                                .offset(y: -barH * 0.35 * progress)
-                                .opacity(fullBarOpacity)
-                                .allowsHitTesting(progress < 0.5)
-                                .clipped()
-                        }
-                        .clipped()
-                        .background {
-                            LiquidGlassBarBackground(
-                                tint: modeTint,
-                                tintOpacity: progress >= 0.85 ? max(0.08, glassTintOpacity * 0.85) : glassTintOpacity,
-                                edge: .top
-                            )
-                        }
-
-                        if let tab = model.activeTab, tab.isLoading {
-                            ProgressView(value: tab.estimatedProgress)
-                                .progressViewStyle(.linear)
-                                .tint(modeTint)
-                                .frame(height: 2)
+                            if let tab = model.activeTab, tab.isLoading {
+                                ProgressView(value: tab.estimatedProgress)
+                                    .progressViewStyle(.linear)
+                                    .tint(modeTint)
+                                    .frame(height: 2)
+                            }
                         }
                     }
                 }
-            }
 
-            // Firefox-style slim Liquid Glass domain pill centered inside the top status bar band when collapsed
-            if let tab = model.activeTab, !isInWebFS, progress > 0.3 {
-                LiquidGlassGroup {
-                    collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
+                // Firefox-style frosted theme-tinted Liquid Glass band behind the status bar when collapsed
+                if isWebPage && !isInWebFS && progress > 0.2 {
+                    VStack(spacing: 0) {
+                        LiquidGlassBarBackground(
+                            tint: modeTint,
+                            tintOpacity: max(0.14, glassTintOpacity * 1.1),
+                            edge: .top
+                        )
+                        .frame(height: topSafeInset)
+                        Spacer(minLength: 0)
+                    }
+                    .ignoresSafeArea(.container, edges: .top)
+                    .opacity(Double(min(1, (progress - 0.2) / 0.55)))
+                    .allowsHitTesting(false)
                 }
-                .padding(.top, 1)
-                .ignoresSafeArea(.container, edges: .top)
-                .opacity(compactBarOpacity)
-                .scaleEffect(CGFloat(0.94 + (0.06 * compactBarOpacity)))
-                .allowsHitTesting(progress >= 0.5)
+
+                // Firefox-style slim Liquid Glass domain pill centered inside the top status bar band when collapsed
+                if let tab = model.activeTab, !isInWebFS, progress > 0.3 {
+                    LiquidGlassGroup {
+                        collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
+                    }
+                    .frame(height: topSafeInset, alignment: .center)
+                    .ignoresSafeArea(.container, edges: .top)
+                    .opacity(compactBarOpacity)
+                    .scaleEffect(CGFloat(0.94 + (0.06 * compactBarOpacity)))
+                    .allowsHitTesting(progress >= 0.5)
+                }
             }
         }
         .animation((settings.reducedMotion || isInWebFS) ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)

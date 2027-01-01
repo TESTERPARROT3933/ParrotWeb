@@ -34,50 +34,57 @@ struct IPhoneBrowserShell: View {
         let isWebPage = (model.activeTab?.url != nil)
         let isInWebFS = (model.activeTab?.isInWebFullscreen ?? false)
 
-        ZStack(alignment: settings.compactBarPosition == .top ? .top : .bottom) {
-            if let tab = model.activeTab {
-                WebPaneView(tab: tab, model: model, settings: settings, isPrimary: true)
-                    .ignoresSafeArea(.container, edges: (isWebPage && !isInWebFS) ? [.top, .bottom] : [])
-                    .safeAreaInset(edge: settings.compactBarPosition == .top ? .top : .bottom, spacing: 0) {
-                        if !isInWebFS {
-                            compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                                .opacity(fullBarOpacity)
-                                .allowsHitTesting(progress < 0.5)
-                                .frame(height: max(0, 96 * (1 - progress)))
-                                .clipped()
-                                .background {
-                                    LiquidGlassBarBackground(
-                                        tint: modeTint,
-                                        tintOpacity: progress >= 0.85 ? max(0.08, glassTintOpacity * 0.8) : glassTintOpacity,
-                                        edge: settings.compactBarPosition == .top ? .top : .bottom
-                                    )
-                                }
+        GeometryReader { geo in
+            let topSafeInset = max(20, geo.safeAreaInsets.top)
+            ZStack(alignment: settings.compactBarPosition == .top ? .top : .bottom) {
+                if let tab = model.activeTab {
+                    WebPaneView(tab: tab, model: model, settings: settings, isPrimary: true)
+                        .ignoresSafeArea(.container, edges: (isWebPage && !isInWebFS) ? [.top, .bottom] : [])
+                        .safeAreaInset(edge: settings.compactBarPosition == .top ? .top : .bottom, spacing: 0) {
+                            if !isInWebFS {
+                                compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                                    .opacity(fullBarOpacity)
+                                    .allowsHitTesting(progress < 0.5)
+                                    .frame(height: max(0, 96 * (1 - progress)))
+                                    .clipped()
+                                    .background {
+                                        LiquidGlassBarBackground(
+                                            tint: modeTint,
+                                            tintOpacity: progress >= 0.85 ? max(0.08, glassTintOpacity * 0.8) : glassTintOpacity,
+                                            edge: settings.compactBarPosition == .top ? .top : .bottom
+                                        )
+                                    }
+                            }
                         }
-                    }
-            }
-
-            // Keep a soft theme-tinted Liquid Glass status bar strip on top when using bottom bar mode (no black box)
-            if settings.compactBarPosition == .bottom && isWebPage && !isInWebFS {
-                LiquidGlassBarBackground(
-                    tint: modeTint,
-                    tintOpacity: max(0.06, glassTintOpacity * 0.6),
-                    edge: .top
-                )
-                .frame(height: 0)
-                .allowsHitTesting(false)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            }
-
-            // Floating theme-tinted Liquid Glass domain pill when collapsed
-            if let tab = model.activeTab, !isInWebFS, progress > 0.3 {
-                LiquidGlassGroup {
-                    collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
                 }
-                .padding(.top, settings.compactBarPosition == .top ? 4 : 0)
-                .padding(.bottom, settings.compactBarPosition == .bottom ? 8 : 0)
-                .opacity(compactBarOpacity)
-                .scaleEffect(CGFloat(0.94 + (0.06 * compactBarOpacity)))
-                .allowsHitTesting(progress >= 0.5)
+
+                // Keep a soft theme-tinted Liquid Glass status bar strip on top when using bottom bar mode OR when top bar is collapsed
+                if isWebPage && !isInWebFS && (settings.compactBarPosition == .bottom || progress > 0.2) {
+                    VStack(spacing: 0) {
+                        LiquidGlassBarBackground(
+                            tint: modeTint,
+                            tintOpacity: max(0.10, glassTintOpacity * (settings.compactBarPosition == .bottom ? 0.75 : 1.05)),
+                            edge: .top
+                        )
+                        .frame(height: topSafeInset)
+                        Spacer(minLength: 0)
+                    }
+                    .ignoresSafeArea(.container, edges: .top)
+                    .opacity(settings.compactBarPosition == .bottom ? 1.0 : Double(min(1, (progress - 0.2) / 0.55)))
+                    .allowsHitTesting(false)
+                }
+
+                // Floating theme-tinted Liquid Glass domain pill when collapsed
+                if let tab = model.activeTab, !isInWebFS, progress > 0.3 {
+                    LiquidGlassGroup {
+                        collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
+                    }
+                    .padding(.top, settings.compactBarPosition == .top ? 4 : 0)
+                    .padding(.bottom, settings.compactBarPosition == .bottom ? 8 : 0)
+                    .opacity(compactBarOpacity)
+                    .scaleEffect(CGFloat(0.94 + (0.06 * compactBarOpacity)))
+                    .allowsHitTesting(progress >= 0.5)
+                }
             }
         }
         .animation((settings.reducedMotion || isInWebFS) ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)

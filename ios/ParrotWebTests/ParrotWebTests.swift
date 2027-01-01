@@ -719,6 +719,7 @@ final class ParrotWebTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testLiquidGlassThemeBarTintAndDefaultIntensity() {
         let suite = "test.liquidglass.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
