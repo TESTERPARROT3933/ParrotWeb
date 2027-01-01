@@ -9,9 +9,18 @@ struct IPhoneBrowserShell: View {
 
     private var collapseProgress: CGFloat {
         guard let tab = model.activeTab, tab.url != nil, !isOmniboxFocused, !isEditingOmnibox else { return 0 }
+        if tab.isInWebFullscreen { return 0 }
         if model.isFullscreenChromeHidden { return 1 }
         guard settings.autoCollapseToolbarOnScroll else { return 0 }
         return tab.chromeCollapseProgress
+    }
+
+    private var unfocusedOmniboxText: String {
+        if let url = model.activeTab?.url {
+            let host = URLResolver.displayHost(for: url)
+            if !host.isEmpty { return host }
+        }
+        return model.omniboxText
     }
 
     var body: some View {
@@ -22,54 +31,65 @@ struct IPhoneBrowserShell: View {
         let fullBarOpacity = Double(max(0, 1 - progress * 1.5))
         let compactBarOpacity = Double(max(0, (progress - 0.35) / 0.65))
 
-        VStack(spacing: 0) {
-            if settings.compactBarPosition == .top {
-                ZStack {
+        ZStack(alignment: settings.compactBarPosition == .top ? .top : .bottom) {
+            VStack(spacing: 0) {
+                if settings.compactBarPosition == .top {
                     compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
                         .opacity(fullBarOpacity)
                         .allowsHitTesting(progress < 0.5)
-
-                    if let tab = model.activeTab, progress > 0.3 {
-                        collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
-                            .opacity(compactBarOpacity)
-                            .allowsHitTesting(progress >= 0.5)
+                        .frame(height: max(0, 96 * (1 - progress)))
+                        .clipped()
+                        .background {
+                            Rectangle()
+                                .fill(.ultraThinMaterial)
+                                .opacity(Double(max(0, 1 - progress)))
+                        }
+                    if progress < 0.98 {
+                        Divider().opacity(fullBarOpacity)
                     }
                 }
-                .frame(height: 96 - (70 * progress))
-                .clipped()
-                .background(.ultraThinMaterial)
-                Divider()
-            }
 
-            if let tab = model.activeTab {
-                WebPaneView(tab: tab, model: model, settings: settings, isPrimary: true)
-                    .ignoresSafeArea(.container, edges: settings.compactBarPosition == .top ? [.bottom] : [])
-            }
+                if let tab = model.activeTab {
+                    WebPaneView(tab: tab, model: model, settings: settings, isPrimary: true)
+                        .ignoresSafeArea(.container, edges: settings.compactBarPosition == .top ? [.bottom] : [])
+                }
 
-            if settings.compactBarPosition == .bottom {
-                Divider()
-                ZStack {
+                if settings.compactBarPosition == .bottom {
+                    if progress < 0.98 {
+                        Divider().opacity(fullBarOpacity)
+                    }
                     compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
                         .opacity(fullBarOpacity)
                         .allowsHitTesting(progress < 0.5)
-
-                    if let tab = model.activeTab, progress > 0.3 {
-                        collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
-                            .opacity(compactBarOpacity)
-                            .allowsHitTesting(progress >= 0.5)
-                    }
+                        .frame(height: max(0, 96 * (1 - progress)))
+                        .clipped()
+                        .background {
+                            Rectangle()
+                                .fill(.ultraThinMaterial)
+                                .opacity(Double(max(0, 1 - progress)))
+                        }
                 }
-                .frame(height: 96 - (70 * progress))
-                .clipped()
-                .background(.ultraThinMaterial)
+            }
+
+            // Floating Liquid Glass domain pill (matches Send Tab banner glass styling)
+            if let tab = model.activeTab, progress > 0.3 {
+                LiquidGlassGroup {
+                    collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
+                }
+                .padding(.top, settings.compactBarPosition == .top ? 6 : 0)
+                .padding(.bottom, settings.compactBarPosition == .bottom ? 8 : 0)
+                .opacity(compactBarOpacity)
+                .scaleEffect(CGFloat(0.92 + (0.08 * compactBarOpacity)))
+                .allowsHitTesting(progress >= 0.5)
             }
         }
         .background(chromeBg.ignoresSafeArea())
-        .animation(settings.reducedMotion ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)
+        .animation((settings.reducedMotion || (model.activeTab?.isInWebFullscreen ?? false)) ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)
         .onChange(of: model.shouldFocusOmnibox) { _, shouldFocus in
             if shouldFocus {
                 model.isFullscreenChromeHidden = false
                 model.activeTab?.expandChrome()
+                model.syncOmniboxFromActiveTab()
                 isEditingOmnibox = true
                 DispatchQueue.main.async {
                     isOmniboxFocused = true
@@ -89,19 +109,29 @@ struct IPhoneBrowserShell: View {
             model.isFullscreenChromeHidden = false
             tab.expandChrome()
         } label: {
-            HStack(spacing: 5) {
-                Spacer()
+            HStack(spacing: 6) {
                 Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(tab.isSecure ? Color.secondary : Color.orange)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(mode == .normal ? (tab.isSecure ? Color.secondary : Color.orange) : modeTint)
                 Text(URLResolver.displayHost(for: tab.url))
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
                     .environment(\.layoutDirection, .leftToRight)
-                Spacer()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .liquidGlass(
+                cornerRadius: 18,
+                tint: modeTint,
+                tintOpacity: max(0.08, settings.glassIntensity),
+                interactive: true
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, 16)
+            .frame(maxWidth: 300)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -167,13 +197,14 @@ struct IPhoneBrowserShell: View {
                         }
                 } else {
                     Button {
+                        model.syncOmniboxFromActiveTab()
                         isEditingOmnibox = true
                         DispatchQueue.main.async {
                             isOmniboxFocused = true
                         }
                     } label: {
-                        Text(model.omniboxText.isEmpty ? L10n.t("search_or_url", lang: settings.effectiveLanguageCode) : model.omniboxText)
-                            .foregroundStyle(model.omniboxText.isEmpty ? .secondary : .primary)
+                        Text(unfocusedOmniboxText.isEmpty ? L10n.t("search_or_url", lang: settings.effectiveLanguageCode) : unfocusedOmniboxText)
+                            .foregroundStyle(unfocusedOmniboxText.isEmpty ? .secondary : .primary)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)

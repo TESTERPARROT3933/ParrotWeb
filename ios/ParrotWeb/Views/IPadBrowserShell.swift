@@ -24,6 +24,14 @@ struct IPadBrowserShell: View {
         collapseProgress >= 0.85
     }
 
+    private var unfocusedOmniboxText: String {
+        if let url = model.activeTab?.url {
+            let host = URLResolver.displayHost(for: url)
+            if !host.isEmpty { return host }
+        }
+        return model.omniboxText
+    }
+
     var body: some View {
         let mode = model.activeMode
         let modeTint = ThemePalette.modeTint(for: mode, accent: settings.accentColor)
@@ -33,59 +41,69 @@ struct IPadBrowserShell: View {
         let fullBarOpacity = Double(max(0, 1 - progress * 1.5))
         let compactBarOpacity = Double(max(0, (progress - 0.35) / 0.65))
 
-        VStack(spacing: 0) {
-            // Safe-area-pinned, clipped Firefox-style continuous scroll-reactive chrome
+        ZStack(alignment: .top) {
             VStack(spacing: 0) {
-                let tabStripH = settings.toolbarDensity.iPadTabStripHeight
-                let barH = settings.toolbarDensity.iPadBarHeight
+                // Safe-area-pinned, clipped continuous scroll-reactive chrome
+                VStack(spacing: 0) {
+                    let tabStripH = settings.toolbarDensity.iPadTabStripHeight
+                    let barH = settings.toolbarDensity.iPadBarHeight
 
-                if settings.tabBarStyle == .horizontal {
-                    horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
-                        .frame(height: max(0, tabStripH * (1 - progress)))
-                        .offset(y: -tabStripH * progress)
-                        .opacity(tabBarOpacity)
-                        .clipped()
-                }
+                    if settings.tabBarStyle == .horizontal {
+                        horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
+                            .frame(height: max(0, tabStripH * (1 - progress)))
+                            .offset(y: -tabStripH * progress)
+                            .opacity(tabBarOpacity)
+                            .clipped()
+                    }
 
-                ZStack {
                     topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                        .frame(height: max(0, barH * (1 - progress)))
+                        .offset(y: -barH * 0.35 * progress)
                         .opacity(fullBarOpacity)
                         .allowsHitTesting(progress < 0.5)
+                        .clipped()
+                }
+                .clipped()
+                .background {
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .opacity(Double(max(0, 1 - progress)))
+                }
 
-                    if let tab = model.activeTab, progress > 0.3 {
-                        collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
-                            .opacity(compactBarOpacity)
-                            .allowsHitTesting(progress >= 0.5)
+                if let tab = model.activeTab, tab.isLoading {
+                    ProgressView(value: tab.estimatedProgress)
+                        .progressViewStyle(.linear)
+                        .tint(modeTint)
+                        .frame(height: 2)
+                }
+
+                HStack(spacing: 0) {
+                    if !isCollapsed && settings.tabBarStyle == .sidebar && model.isSidebarVisible {
+                        verticalSidebar(modeTint: modeTint, chromeBg: chromeBg)
+                            .frame(width: 248)
+                        Divider()
+                    }
+
+                    webWorkspaceArea(modeTint: modeTint)
+                        .ignoresSafeArea(.container, edges: .bottom)
+
+                    if !isCollapsed && model.isSidePanelOpen {
+                        Divider()
+                        SidePanelView(model: model)
+                            .frame(width: 312)
                     }
                 }
-                .frame(height: barH - ((barH - 22) * progress))
-                .clipped()
-            }
-            .clipped()
-            .background(.ultraThinMaterial)
-
-            if let tab = model.activeTab, tab.isLoading {
-                ProgressView(value: tab.estimatedProgress)
-                    .progressViewStyle(.linear)
-                    .tint(modeTint)
-                    .frame(height: 2)
             }
 
-            HStack(spacing: 0) {
-                if !isCollapsed && settings.tabBarStyle == .sidebar && model.isSidebarVisible {
-                    verticalSidebar(modeTint: modeTint, chromeBg: chromeBg)
-                        .frame(width: 248)
-                    Divider()
+            // Floating Liquid Glass domain pill (matches Send Tab banner glass styling)
+            if let tab = model.activeTab, progress > 0.3 {
+                LiquidGlassGroup {
+                    collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
                 }
-
-                webWorkspaceArea(modeTint: modeTint)
-                    .ignoresSafeArea(.container, edges: .bottom)
-
-                if !isCollapsed && model.isSidePanelOpen {
-                    Divider()
-                    SidePanelView(model: model)
-                        .frame(width: 312)
-                }
+                .padding(.top, 6)
+                .opacity(compactBarOpacity)
+                .scaleEffect(CGFloat(0.92 + (0.08 * compactBarOpacity)))
+                .allowsHitTesting(progress >= 0.5)
             }
         }
         .background(chromeBg.ignoresSafeArea())
@@ -94,6 +112,7 @@ struct IPadBrowserShell: View {
             if shouldFocus {
                 model.isFullscreenChromeHidden = false
                 model.activeTab?.expandChrome()
+                model.syncOmniboxFromActiveTab()
                 isEditingOmnibox = true
                 DispatchQueue.main.async {
                     isOmniboxFocused = true
@@ -108,27 +127,36 @@ struct IPadBrowserShell: View {
         }
     }
 
-    // MARK: - Firefox/Safari-Style Ultra-Slim Translucent Collapsed Strip
+    // MARK: - Floating Liquid Glass Collapsed Domain Pill
 
     private func collapsedDomainBar(tab: BrowserTab, mode: BrowsingMode, modeTint: Color) -> some View {
         Button {
             model.isFullscreenChromeHidden = false
             tab.expandChrome()
         } label: {
-            HStack(spacing: 5) {
-                Spacer()
+            HStack(spacing: 6) {
                 Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(tab.isSecure ? Color.secondary : Color.orange)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(mode == .normal ? (tab.isSecure ? Color.secondary : Color.orange) : modeTint)
                 Text(URLResolver.displayHost(for: tab.url))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.primary.opacity(0.92))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
                     .environment(\.layoutDirection, .leftToRight)
-                Spacer()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .liquidGlass(
+                cornerRadius: 18,
+                tint: modeTint,
+                tintOpacity: max(0.08, settings.glassIntensity),
+                interactive: true
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.horizontal, 16)
+            .frame(maxWidth: 360)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -259,13 +287,14 @@ struct IPadBrowserShell: View {
                         }
                 } else {
                     Button {
+                        model.syncOmniboxFromActiveTab()
                         isEditingOmnibox = true
                         DispatchQueue.main.async {
                             isOmniboxFocused = true
                         }
                     } label: {
-                        Text(model.omniboxText.isEmpty ? L10n.t("search_or_url", lang: settings.effectiveLanguageCode) : model.omniboxText)
-                            .foregroundStyle(model.omniboxText.isEmpty ? .secondary : .primary)
+                        Text(unfocusedOmniboxText.isEmpty ? L10n.t("search_or_url", lang: settings.effectiveLanguageCode) : unfocusedOmniboxText)
+                            .foregroundStyle(unfocusedOmniboxText.isEmpty ? .secondary : .primary)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .frame(maxWidth: .infinity, alignment: .leading)

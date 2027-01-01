@@ -115,11 +115,7 @@ struct URLResolver {
     static func displayHost(for url: URL?) -> String {
         guard let url else { return "" }
         if let host = url.host, !host.isEmpty {
-            let clean = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-            if let port = url.port, isIPv4Address(clean) || clean == "localhost" {
-                return "\(clean):\(port)"
-            }
-            return clean
+            return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
         }
         return url.absoluteString
     }

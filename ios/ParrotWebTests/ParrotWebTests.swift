@@ -74,6 +74,32 @@ final class ParrotWebTests: XCTestCase {
         XCTAssertEqual(URLResolver.upgradeToHTTPSIfNeeded(remote).scheme, "https")
     }
 
+    func testDisplayHostHidesPortNumberForIPAndDomains() {
+        // Explicit IPv4 with port & path displays only the IP address without port
+        let evalURL = URL(string: "http://61.19.103.154:8080/KpaosEvaluate")!
+        XCTAssertEqual(URLResolver.displayHost(for: evalURL), "61.19.103.154")
+        XCTAssertEqual(
+            URLResolver.displayHost(for: URL(string: "http://61.19.103.154:8080/KpaosEvaluate/index.jsp?id=1")),
+            "61.19.103.154"
+        )
+        // Navigation resolution still preserves the actual port
+        let resolvedEval = URLResolver.resolve(
+            input: "http://61.19.103.154:8080/KpaosEvaluate",
+            mode: .normal,
+            searchEngine: .google,
+            httpsOnly: true
+        )
+        XCTAssertEqual(resolvedEval?.absoluteString, "http://61.19.103.154:8080/KpaosEvaluate")
+
+        // Localhost, LAN IP, IPv6, and domains with www/ports all hide port and leading www.
+        XCTAssertEqual(URLResolver.displayHost(for: URL(string: "http://localhost:3000/test")), "localhost")
+        XCTAssertEqual(URLResolver.displayHost(for: URL(string: "http://192.168.0.111:45892/health")), "192.168.0.111")
+        XCTAssertEqual(URLResolver.displayHost(for: URL(string: "https://www.msn.com/th-th/feed")), "msn.com")
+        XCTAssertEqual(URLResolver.displayHost(for: URL(string: "https://portal.school.ac.th:8443/login")), "portal.school.ac.th")
+        XCTAssertFalse(URLResolver.displayHost(for: URL(string: "http://[::1]:8080/api")).contains(":8080"))
+        XCTAssertEqual(URLResolver.displayHost(for: nil), "")
+    }
+
     // MARK: - Persistence (Tabs, Workspaces, Bookmarks, Reading List, History)
 
     func testPersistenceStoreRoundTrip() throws {
