@@ -118,6 +118,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         rc.addTarget(self, action: #selector(handlePullToRefresh), for: .valueChanged)
         webView.scrollView.refreshControl = rc
         webView.scrollView.delegate = self
+        webView.isOpaque = false
+        webView.backgroundColor = .clear
         self.refreshControl = rc
 
         setupObservers()
@@ -287,19 +289,19 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             if !decelerate {
                 self.isUserActivelyDragging = false
             }
-            self.snapChromeCollapse(offsetY: scrollView.contentOffset.y)
+            self.snapChromeCollapse(offsetY: scrollView.contentOffset.y, topInset: scrollView.adjustedContentInset.top)
         }
     }
 
     nonisolated func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         MainActor.assumeIsolated {
             self.isUserActivelyDragging = false
-            self.snapChromeCollapse(offsetY: scrollView.contentOffset.y)
+            self.snapChromeCollapse(offsetY: scrollView.contentOffset.y, topInset: scrollView.adjustedContentInset.top)
         }
     }
 
-    private func snapChromeCollapse(offsetY: CGFloat) {
-        if offsetY <= 10 {
+    private func snapChromeCollapse(offsetY: CGFloat, topInset: CGFloat = 0) {
+        if offsetY + topInset <= 10 {
             chromeCollapseProgress = 0
             isChromeCollapsed = false
             return
@@ -312,7 +314,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     nonisolated func scrollViewDidScroll(_ scrollView: UIScrollView) {
         MainActor.assumeIsolated {
             guard self.webView.fullscreenState == .notInFullscreen else { return }
+            let topInset = scrollView.adjustedContentInset.top
+            let bottomInset = scrollView.adjustedContentInset.bottom
             let offsetY = scrollView.contentOffset.y
+            let relOffsetY = offsetY + topInset
             let contentHeight = scrollView.contentSize.height
             let frameHeight = scrollView.bounds.height
             let isDragging = scrollView.isDragging
@@ -321,21 +326,21 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             let delta = offsetY - self.lastScrollY
             defer { self.lastScrollY = offsetY }
 
-            guard self.url != nil, contentHeight > frameHeight + 60 else {
+            guard self.url != nil, contentHeight + topInset + bottomInset > frameHeight + 60 else {
                 if self.chromeCollapseProgress != 0 || self.isChromeCollapsed {
                     self.chromeCollapseProgress = 0
                     self.isChromeCollapsed = false
                 }
                 return
             }
-            if offsetY <= 8 {
+            if relOffsetY <= 8 {
                 if self.chromeCollapseProgress != 0 || self.isChromeCollapsed {
                     self.chromeCollapseProgress = 0
                     self.isChromeCollapsed = false
                 }
                 return
             }
-            if offsetY + frameHeight >= contentHeight - 8 {
+            if offsetY + frameHeight >= contentHeight + bottomInset - 8 {
                 return
             }
             guard self.isUserActivelyDragging, isDragging, !isZooming else { return }

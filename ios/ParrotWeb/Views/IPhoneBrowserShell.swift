@@ -28,63 +28,59 @@ struct IPhoneBrowserShell: View {
         let modeTint = ThemePalette.modeTint(for: mode, accent: settings.accentColor)
         let chromeBg = ThemePalette.chromeBackground(for: mode, colorScheme: colorScheme, highContrast: settings.highContrast)
         let progress = collapseProgress
+        let glassTintOpacity = max(0.10, settings.glassIntensity)
         let fullBarOpacity = Double(max(0, 1 - progress * 1.5))
         let compactBarOpacity = Double(max(0, (progress - 0.35) / 0.65))
+        let isWebPage = (model.activeTab?.url != nil)
+        let isInWebFS = (model.activeTab?.isInWebFullscreen ?? false)
 
         ZStack(alignment: settings.compactBarPosition == .top ? .top : .bottom) {
-            VStack(spacing: 0) {
-                if settings.compactBarPosition == .top {
-                    compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                        .opacity(fullBarOpacity)
-                        .allowsHitTesting(progress < 0.5)
-                        .frame(height: max(0, 96 * (1 - progress)))
-                        .clipped()
-                        .background {
-                            Rectangle()
-                                .fill(.ultraThinMaterial)
-                                .opacity(Double(max(0, 1 - progress)))
+            if let tab = model.activeTab {
+                WebPaneView(tab: tab, model: model, settings: settings, isPrimary: true)
+                    .ignoresSafeArea(.container, edges: (isWebPage && !isInWebFS) ? [.top, .bottom] : [])
+                    .safeAreaInset(edge: settings.compactBarPosition == .top ? .top : .bottom, spacing: 0) {
+                        if !isInWebFS {
+                            compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                                .opacity(fullBarOpacity)
+                                .allowsHitTesting(progress < 0.5)
+                                .frame(height: max(0, 96 * (1 - progress)))
+                                .clipped()
+                                .background {
+                                    LiquidGlassBarBackground(
+                                        tint: modeTint,
+                                        tintOpacity: progress >= 0.85 ? max(0.08, glassTintOpacity * 0.8) : glassTintOpacity,
+                                        edge: settings.compactBarPosition == .top ? .top : .bottom
+                                    )
+                                }
                         }
-                    if progress < 0.98 {
-                        Divider().opacity(fullBarOpacity)
                     }
-                }
-
-                if let tab = model.activeTab {
-                    WebPaneView(tab: tab, model: model, settings: settings, isPrimary: true)
-                        .ignoresSafeArea(.container, edges: settings.compactBarPosition == .top ? [.bottom] : [])
-                }
-
-                if settings.compactBarPosition == .bottom {
-                    if progress < 0.98 {
-                        Divider().opacity(fullBarOpacity)
-                    }
-                    compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                        .opacity(fullBarOpacity)
-                        .allowsHitTesting(progress < 0.5)
-                        .frame(height: max(0, 96 * (1 - progress)))
-                        .clipped()
-                        .background {
-                            Rectangle()
-                                .fill(.ultraThinMaterial)
-                                .opacity(Double(max(0, 1 - progress)))
-                        }
-                }
             }
 
-            // Floating Liquid Glass domain pill (matches Send Tab banner glass styling)
-            if let tab = model.activeTab, progress > 0.3 {
+            // Keep a soft theme-tinted Liquid Glass status bar strip on top when using bottom bar mode (no black box)
+            if settings.compactBarPosition == .bottom && isWebPage && !isInWebFS {
+                LiquidGlassBarBackground(
+                    tint: modeTint,
+                    tintOpacity: max(0.06, glassTintOpacity * 0.6),
+                    edge: .top
+                )
+                .frame(height: 0)
+                .allowsHitTesting(false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+
+            // Floating theme-tinted Liquid Glass domain pill when collapsed
+            if let tab = model.activeTab, !isInWebFS, progress > 0.3 {
                 LiquidGlassGroup {
                     collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
                 }
-                .padding(.top, settings.compactBarPosition == .top ? 6 : 0)
+                .padding(.top, settings.compactBarPosition == .top ? 4 : 0)
                 .padding(.bottom, settings.compactBarPosition == .bottom ? 8 : 0)
                 .opacity(compactBarOpacity)
-                .scaleEffect(CGFloat(0.92 + (0.08 * compactBarOpacity)))
+                .scaleEffect(CGFloat(0.94 + (0.06 * compactBarOpacity)))
                 .allowsHitTesting(progress >= 0.5)
             }
         }
-        .background(chromeBg.ignoresSafeArea())
-        .animation((settings.reducedMotion || (model.activeTab?.isInWebFullscreen ?? false)) ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)
+        .animation((settings.reducedMotion || isInWebFS) ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)
         .onChange(of: model.shouldFocusOmnibox) { _, shouldFocus in
             if shouldFocus {
                 model.isFullscreenChromeHidden = false
@@ -109,10 +105,10 @@ struct IPhoneBrowserShell: View {
             model.isFullscreenChromeHidden = false
             tab.expandChrome()
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(mode == .normal ? (tab.isSecure ? Color.secondary : Color.orange) : modeTint)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(mode == .normal ? (tab.isSecure ? modeTint : Color.orange) : modeTint)
                 Text(URLResolver.displayHost(for: tab.url))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.primary)
@@ -121,15 +117,14 @@ struct IPhoneBrowserShell: View {
                     .environment(\.layoutDirection, .leftToRight)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .liquidGlass(
-                cornerRadius: 18,
+            .padding(.vertical, 5)
+            .liquidGlassCapsule(
                 tint: modeTint,
-                tintOpacity: max(0.08, settings.glassIntensity),
+                tintOpacity: max(0.14, settings.glassIntensity * 1.15),
                 interactive: true
             )
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Capsule())
+            .contentShape(.contextMenuPreview, Capsule())
             .padding(.horizontal, 16)
             .frame(maxWidth: 300)
         }
@@ -312,8 +307,8 @@ struct IPhoneBrowserShell: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .liquidGlassCapsule(
-                tint: isEditingOmnibox ? modeTint : .clear,
-                tintOpacity: isEditingOmnibox ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4,
+                tint: modeTint,
+                tintOpacity: isEditingOmnibox ? max(0.18, settings.glassIntensity * 1.25) : max(0.09, settings.glassIntensity * 0.72),
                 interactive: false
             )
             .simultaneousGesture(

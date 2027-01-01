@@ -718,4 +718,19 @@ final class ParrotWebTests: XCTestCase {
             XCTFail("Expected AppSheet.sendTab with image URL and label")
         }
     }
+
+    func testLiquidGlassThemeBarTintAndDefaultIntensity() {
+        let suite = "test.liquidglass.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = BrowserSettings(defaults: defaults)
+        XCTAssertGreaterThanOrEqual(settings.glassIntensity, 0.14)
+
+        let normalChrome = ThemePalette.chromeBackground(for: .normal, colorScheme: .dark, highContrast: false)
+        XCTAssertNotEqual(normalChrome, Color.black)
+
+        let glassTint = ThemePalette.liquidGlassBarTint(for: .normal, accent: AccentPreset.green.color, intensity: settings.glassIntensity)
+        XCTAssertNotEqual(glassTint.toHexString(), "#000000")
+    }
 }

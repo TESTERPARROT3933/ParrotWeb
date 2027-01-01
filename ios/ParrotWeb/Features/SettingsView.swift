@@ -301,7 +301,7 @@ struct SettingsView: View {
 
             VStack(alignment: .leading) {
                 Text("Liquid Glass Tint: \(Int(settings.glassIntensity * 100))%")
-                Slider(value: $settings.glassIntensity, in: 0.0...0.28, step: 0.02)
+                Slider(value: $settings.glassIntensity, in: 0.0...0.40, step: 0.02)
             }
 
             Toggle("Auto-Collapse Toolbar on Scroll", isOn: $settings.autoCollapseToolbarOnScroll)

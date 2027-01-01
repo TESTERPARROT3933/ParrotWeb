@@ -37,77 +37,84 @@ struct IPadBrowserShell: View {
         let modeTint = ThemePalette.modeTint(for: mode, accent: settings.accentColor)
         let chromeBg = ThemePalette.chromeBackground(for: mode, colorScheme: colorScheme, highContrast: settings.highContrast)
         let progress = collapseProgress
+        let glassTintOpacity = max(0.10, settings.glassIntensity)
         let tabBarOpacity = Double(max(0, 1 - progress * 1.65))
         let fullBarOpacity = Double(max(0, 1 - progress * 1.5))
         let compactBarOpacity = Double(max(0, (progress - 0.35) / 0.65))
+        let tabStripH = settings.toolbarDensity.iPadTabStripHeight
+        let barH = settings.toolbarDensity.iPadBarHeight
+        let isWebPage = (model.activeTab?.url != nil)
+        let isInWebFS = (model.activeTab?.isInWebFullscreen ?? false)
 
         ZStack(alignment: .top) {
-            VStack(spacing: 0) {
-                // Safe-area-pinned, clipped continuous scroll-reactive chrome
-                VStack(spacing: 0) {
-                    let tabStripH = settings.toolbarDensity.iPadTabStripHeight
-                    let barH = settings.toolbarDensity.iPadBarHeight
+            // Full-bleed workspace extending behind the status bar & Liquid Glass chrome (no black box)
+            HStack(spacing: 0) {
+                if !isCollapsed && settings.tabBarStyle == .sidebar && model.isSidebarVisible {
+                    verticalSidebar(modeTint: modeTint, chromeBg: chromeBg)
+                        .frame(width: 248)
+                    Divider()
+                }
 
-                    if settings.tabBarStyle == .horizontal {
-                        horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
-                            .frame(height: max(0, tabStripH * (1 - progress)))
-                            .offset(y: -tabStripH * progress)
-                            .opacity(tabBarOpacity)
-                            .clipped()
-                    }
+                webWorkspaceArea(modeTint: modeTint)
+                    .ignoresSafeArea(.container, edges: (isWebPage && !isInWebFS) ? [.top, .bottom] : [.bottom])
 
-                    topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                        .frame(height: max(0, barH * (1 - progress)))
-                        .offset(y: -barH * 0.35 * progress)
-                        .opacity(fullBarOpacity)
-                        .allowsHitTesting(progress < 0.5)
+                if !isCollapsed && model.isSidePanelOpen {
+                    Divider()
+                    SidePanelView(model: model)
+                        .frame(width: 312)
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !isInWebFS {
+                    VStack(spacing: 0) {
+                        VStack(spacing: 0) {
+                            if settings.tabBarStyle == .horizontal {
+                                horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
+                                    .frame(height: max(0, tabStripH * (1 - progress)))
+                                    .offset(y: -tabStripH * progress)
+                                    .opacity(tabBarOpacity)
+                                    .clipped()
+                            }
+
+                            topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                                .frame(height: max(0, barH * (1 - progress)))
+                                .offset(y: -barH * 0.35 * progress)
+                                .opacity(fullBarOpacity)
+                                .allowsHitTesting(progress < 0.5)
+                                .clipped()
+                        }
                         .clipped()
-                }
-                .clipped()
-                .background {
-                    Rectangle()
-                        .fill(.ultraThinMaterial)
-                        .opacity(Double(max(0, 1 - progress)))
-                }
+                        .background {
+                            LiquidGlassBarBackground(
+                                tint: modeTint,
+                                tintOpacity: progress >= 0.85 ? max(0.08, glassTintOpacity * 0.85) : glassTintOpacity,
+                                edge: .top
+                            )
+                        }
 
-                if let tab = model.activeTab, tab.isLoading {
-                    ProgressView(value: tab.estimatedProgress)
-                        .progressViewStyle(.linear)
-                        .tint(modeTint)
-                        .frame(height: 2)
-                }
-
-                HStack(spacing: 0) {
-                    if !isCollapsed && settings.tabBarStyle == .sidebar && model.isSidebarVisible {
-                        verticalSidebar(modeTint: modeTint, chromeBg: chromeBg)
-                            .frame(width: 248)
-                        Divider()
-                    }
-
-                    webWorkspaceArea(modeTint: modeTint)
-                        .ignoresSafeArea(.container, edges: .bottom)
-
-                    if !isCollapsed && model.isSidePanelOpen {
-                        Divider()
-                        SidePanelView(model: model)
-                            .frame(width: 312)
+                        if let tab = model.activeTab, tab.isLoading {
+                            ProgressView(value: tab.estimatedProgress)
+                                .progressViewStyle(.linear)
+                                .tint(modeTint)
+                                .frame(height: 2)
+                        }
                     }
                 }
             }
 
-            // Floating Liquid Glass domain pill (matches Send Tab banner glass styling)
-            if let tab = model.activeTab, progress > 0.3 {
+            // Firefox-style slim Liquid Glass domain pill centered inside the top status bar band when collapsed
+            if let tab = model.activeTab, !isInWebFS, progress > 0.3 {
                 LiquidGlassGroup {
                     collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
                 }
-                .padding(.top, 6)
+                .padding(.top, 1)
+                .ignoresSafeArea(.container, edges: .top)
                 .opacity(compactBarOpacity)
-                .scaleEffect(CGFloat(0.92 + (0.08 * compactBarOpacity)))
+                .scaleEffect(CGFloat(0.94 + (0.06 * compactBarOpacity)))
                 .allowsHitTesting(progress >= 0.5)
             }
         }
-        .background(chromeBg.ignoresSafeArea())
-        .animation((settings.reducedMotion || (model.activeTab?.isInWebFullscreen ?? false)) ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)
+        .animation((settings.reducedMotion || isInWebFS) ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)
         .onChange(of: model.shouldFocusOmnibox) { _, shouldFocus in
             if shouldFocus {
                 model.isFullscreenChromeHidden = false
@@ -127,36 +134,35 @@ struct IPadBrowserShell: View {
         }
     }
 
-    // MARK: - Floating Liquid Glass Collapsed Domain Pill
+    // MARK: - Firefox-Style Theme-Tinted Liquid Glass Collapsed Domain Pill
 
     private func collapsedDomainBar(tab: BrowserTab, mode: BrowsingMode, modeTint: Color) -> some View {
         Button {
             model.isFullscreenChromeHidden = false
             tab.expandChrome()
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(mode == .normal ? (tab.isSecure ? Color.secondary : Color.orange) : modeTint)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(mode == .normal ? (tab.isSecure ? modeTint : Color.orange) : modeTint)
                 Text(URLResolver.displayHost(for: tab.url))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .environment(\.layoutDirection, .leftToRight)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .liquidGlass(
-                cornerRadius: 18,
+            .padding(.horizontal, 12)
+            .padding(.vertical, 3)
+            .liquidGlassCapsule(
                 tint: modeTint,
-                tintOpacity: max(0.08, settings.glassIntensity),
+                tintOpacity: max(0.14, settings.glassIntensity * 1.15),
                 interactive: true
             )
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Capsule())
+            .contentShape(.contextMenuPreview, Capsule())
             .padding(.horizontal, 16)
-            .frame(maxWidth: 360)
+            .frame(maxWidth: 320)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -396,8 +402,8 @@ struct IPadBrowserShell: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .liquidGlassCapsule(
-                tint: isEditingOmnibox ? modeTint : .clear,
-                tintOpacity: isEditingOmnibox ? max(0.1, settings.glassIntensity) : settings.glassIntensity * 0.4,
+                tint: modeTint,
+                tintOpacity: isEditingOmnibox ? max(0.18, settings.glassIntensity * 1.25) : max(0.09, settings.glassIntensity * 0.72),
                 interactive: false
             )
 
@@ -566,14 +572,16 @@ struct IPadBrowserShell: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(
-                            isActive ? tabTint.opacity(0.2) : Color.primary.opacity(0.05),
-                            in: RoundedRectangle(cornerRadius: 9)
+                        .liquidGlass(
+                            cornerRadius: 10,
+                            tint: isActive ? tabTint : modeTint,
+                            tintOpacity: isActive ? max(0.18, settings.glassIntensity * 1.3) : max(0.04, settings.glassIntensity * 0.35),
+                            interactive: true
                         )
                         .overlay {
                             if let group {
-                                RoundedRectangle(cornerRadius: 9)
-                                    .stroke(Color(hex: group.colorHex).opacity(isActive ? 0.6 : 0.25), lineWidth: 1)
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .stroke(Color(hex: group.colorHex).opacity(isActive ? 0.65 : 0.3), lineWidth: 1)
                             }
                         }
                         .onTapGesture {

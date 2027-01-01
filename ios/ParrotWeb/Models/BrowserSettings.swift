@@ -238,7 +238,7 @@ final class BrowserSettings: ObservableObject {
         self.customAccentHex = defaults.string(forKey: Keys.customAccentHex) ?? ""
         self.toolbarDensity = ToolbarDensity(rawValue: defaults.string(forKey: Keys.toolbarDensity) ?? "") ?? .standard
         let storedGlass = defaults.object(forKey: Keys.glassIntensity) as? Double
-        self.glassIntensity = storedGlass ?? 0.08
+        self.glassIntensity = storedGlass ?? 0.14
         self.autoCollapseToolbarOnScroll = defaults.object(forKey: Keys.autoCollapseToolbarOnScroll) as? Bool ?? true
         self.pinnedToolbarActions = Self.loadCodable(from: defaults, key: Keys.pinnedToolbarActions) ?? [.translate, .sendTab]
         self.showQuickDial = defaults.object(forKey: Keys.showQuickDial) as? Bool ?? true
@@ -587,7 +587,7 @@ final class BrowserSettings: ObservableObject {
         selectedAppIconID = "default"
         syncAppIconToHomeLogo = true
         toolbarDensity = .standard
-        glassIntensity = 0.08
+        glassIntensity = 0.14
         autoCollapseToolbarOnScroll = true
         pinnedToolbarActions = [.translate, .sendTab]
         showQuickDial = true

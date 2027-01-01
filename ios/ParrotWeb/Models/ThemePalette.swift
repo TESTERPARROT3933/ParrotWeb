@@ -61,13 +61,19 @@ struct ThemePalette {
                 return colorScheme == .dark ? .black : .white
             }
             return colorScheme == .dark
-                ? Color(hex: "#0D1014").opacity(0.72)
-                : Color(hex: "#F2F5F8").opacity(0.72)
+                ? Color(hex: "#10141A").opacity(0.42)
+                : Color(hex: "#F4F7FA").opacity(0.48)
         case .incognito:
-            return Color(hex: "#161124").opacity(0.82)
+            return Color(hex: "#1C1430").opacity(0.54)
         case .parrotMax:
-            return Color(hex: "#0A1B15").opacity(0.82)
+            return Color(hex: "#0D241C").opacity(0.54)
         }
+    }
+
+    static func liquidGlassBarTint(for mode: BrowsingMode, accent: Color, intensity: Double) -> Color {
+        let base = modeTint(for: mode, accent: accent)
+        let clamped = max(0.08, min(0.45, intensity))
+        return base.opacity(clamped)
     }
 
     static func omniboxBackground(for mode: BrowsingMode, colorScheme: ColorScheme) -> Color {
@@ -122,7 +128,7 @@ struct LiquidGlassSurfaceModifier: ViewModifier {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             let base: Glass = tintOpacity > 0.005
-                ? .regular.tint(tint.opacity(min(0.45, tintOpacity * 2.2)))
+                ? .regular.tint(tint.opacity(min(0.58, tintOpacity * 2.8)))
                 : .regular
             content
                 .glassEffect(interactive ? base.interactive() : base, in: shape)
@@ -139,25 +145,35 @@ struct LiquidGlassSurfaceModifier: ViewModifier {
             .background {
                 ZStack {
                     shape.fill(.ultraThinMaterial)
-                    shape.fill(tint.opacity(tintOpacity))
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                tint.opacity(min(0.52, tintOpacity * 1.65)),
+                                tint.opacity(min(0.38, tintOpacity * 0.95))
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
                 }
             }
             .overlay {
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(0.42),
-                            Color.white.opacity(0.12),
-                            Color.white.opacity(0.04),
-                            Color.white.opacity(0.22)
+                            Color.white.opacity(0.48),
+                            tint.opacity(min(0.45, tintOpacity * 1.4)),
+                            Color.white.opacity(0.08),
+                            Color.white.opacity(0.28)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.9
+                    lineWidth: 0.95
                 )
             }
-            .shadow(color: Color.black.opacity(0.14), radius: 12, x: 0, y: 4)
+            .shadow(color: tint.opacity(min(0.22, tintOpacity * 0.65)), radius: 10, x: 0, y: 3)
+            .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
     }
 }
 
@@ -170,7 +186,7 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             let base: Glass = tintOpacity > 0.005
-                ? .regular.tint(tint.opacity(min(0.45, tintOpacity * 2.2)))
+                ? .regular.tint(tint.opacity(min(0.58, tintOpacity * 2.8)))
                 : .regular
             content
                 .glassEffect(interactive ? base.interactive() : base, in: Capsule())
@@ -187,25 +203,35 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
             .background {
                 ZStack {
                     Capsule().fill(.ultraThinMaterial)
-                    Capsule().fill(tint.opacity(tintOpacity))
+                    Capsule().fill(
+                        LinearGradient(
+                            colors: [
+                                tint.opacity(min(0.52, tintOpacity * 1.7)),
+                                tint.opacity(min(0.36, tintOpacity * 0.9))
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
                 }
             }
             .overlay {
                 Capsule().strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(0.46),
-                            Color.white.opacity(0.14),
-                            Color.white.opacity(0.05),
-                            Color.white.opacity(0.24)
+                            Color.white.opacity(0.52),
+                            tint.opacity(min(0.48, tintOpacity * 1.5)),
+                            Color.white.opacity(0.08),
+                            Color.white.opacity(0.30)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.9
+                    lineWidth: 0.95
                 )
             }
-            .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 3)
+            .shadow(color: tint.opacity(min(0.22, tintOpacity * 0.65)), radius: 8, x: 0, y: 2)
+            .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 3)
     }
 }
 
@@ -218,7 +244,7 @@ struct LiquidGlassCircleModifier: ViewModifier {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             let base: Glass = tintOpacity > 0.005
-                ? .regular.tint(tint.opacity(min(0.45, tintOpacity * 2.2)))
+                ? .regular.tint(tint.opacity(min(0.58, tintOpacity * 2.8)))
                 : .regular
             content
                 .glassEffect(interactive ? base.interactive() : base, in: Circle())
@@ -235,13 +261,72 @@ struct LiquidGlassCircleModifier: ViewModifier {
             .background {
                 ZStack {
                     Circle().fill(.ultraThinMaterial)
-                    Circle().fill(tint.opacity(tintOpacity))
+                    Circle().fill(tint.opacity(min(0.48, tintOpacity * 1.45)))
                 }
             }
             .overlay {
-                Circle().strokeBorder(Color.white.opacity(0.32), lineWidth: 0.9)
+                Circle().strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.46), tint.opacity(min(0.42, tintOpacity * 1.3))],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.95
+                )
             }
-            .shadow(color: Color.black.opacity(0.14), radius: 8, x: 0, y: 2)
+            .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 2)
+    }
+}
+
+/// Full-width edge-to-edge Liquid Glass chrome backdrop tinted with the active theme color.
+/// Replaces flat dark/black boxes behind the status bar and toolbars so the live webpage refracts cleanly underneath.
+struct LiquidGlassBarBackground: View {
+    var tint: Color
+    var tintOpacity: Double
+    var edge: VerticalEdge = .top
+
+    var body: some View {
+        let topColors: [Color] = [
+            tint.opacity(min(0.42, max(0.10, tintOpacity * 1.75))),
+            tint.opacity(min(0.28, max(0.06, tintOpacity * 1.05)))
+        ]
+        let colors = edge == .top ? topColors : topColors.reversed()
+
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            LinearGradient(
+                colors: colors,
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            // Subtle specular sheen along the inner glass edge
+            VStack(spacing: 0) {
+                if edge == .bottom {
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.32), tint.opacity(min(0.4, tintOpacity * 1.3))],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(height: 0.75)
+                }
+                Spacer(minLength: 0)
+                if edge == .top {
+                    Rectangle()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.28), tint.opacity(min(0.36, tintOpacity * 1.2))],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .frame(height: 0.75)
+                }
+            }
+        }
+        .ignoresSafeArea(.container, edges: edge == .top ? .top : .bottom)
     }
 }
 

@@ -76,7 +76,7 @@ struct WebPaneView: View {
             } else {
                 WebViewRepresentable(tab: tab)
                     .id("web-\(tab.id.uuidString)")
-                    .ignoresSafeArea(.container, edges: (model.isFullscreenChromeHidden && !tab.isInWebFullscreen) ? [.top, .bottom] : [.bottom])
+                    .ignoresSafeArea(.container, edges: tab.isInWebFullscreen ? [] : [.top, .bottom])
 
                 if let loadError = tab.loadError {
                     WebErrorPageView(error: loadError, tab: tab, model: model, settings: settings)
