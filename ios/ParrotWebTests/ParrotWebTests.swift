@@ -623,10 +623,14 @@ final class ParrotWebTests: XCTestCase {
     func testBackgroundTabTerminationPreservesURLTitleAndAutoReloadsOnSelect() {
         let suite = "test.bgterm.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ParrotWebBgTerm-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
         let model = BrowserModel(
             settings: BrowserSettings(defaults: defaults),
-            persistence: PersistenceStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
-            passwordVault: PasswordVaultStore(service: suite)
+            persistence: PersistenceStore(baseDirectory: tempDir)
         )
         let activeTab = model.createTab(mode: .normal, url: URL(string: "https://example.com/active"), select: true)
         let bgURL = URL(string: "https://developer.apple.com/documentation/webkit")!
@@ -653,10 +657,14 @@ final class ParrotWebTests: XCTestCase {
     func testSendAnyTabWithoutSwitchingAndSendImageContextAction() {
         let suite = "test.sendtab.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ParrotWebSendTab-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
         let model = BrowserModel(
             settings: BrowserSettings(defaults: defaults),
-            persistence: PersistenceStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
-            passwordVault: PasswordVaultStore(service: suite)
+            persistence: PersistenceStore(baseDirectory: tempDir)
         )
         let tabA = model.createTab(mode: .normal, url: URL(string: "https://example.com/current"), select: true)
         let tabBURL = URL(string: "https://wikipedia.org/wiki/Parrot")!
