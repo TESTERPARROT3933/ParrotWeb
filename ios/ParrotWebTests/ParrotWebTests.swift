@@ -773,4 +773,28 @@ final class ParrotWebTests: XCTestCase {
         XCTAssertEqual(tabA.chromeCollapseProgress, 0)
         XCTAssertFalse(tabA.isChromeCollapsed)
     }
+
+    @MainActor
+    func testParseCSSColorForUnderPageBackground() {
+        let darkGoogle = BrowserTab.parseCSSColor("#202124")
+        XCTAssertNotNil(darkGoogle)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        XCTAssertTrue(darkGoogle!.getRed(&r, green: &g, blue: &b, alpha: &a))
+        XCTAssertEqual(Int(round(r * 255)), 0x20)
+        XCTAssertEqual(Int(round(g * 255)), 0x21)
+        XCTAssertEqual(Int(round(b * 255)), 0x24)
+
+        let shortWhite = BrowserTab.parseCSSColor("#fff")
+        XCTAssertNotNil(shortWhite)
+
+        let rgbColor = BrowserTab.parseCSSColor("rgb(32, 33, 36)")
+        XCTAssertNotNil(rgbColor)
+
+        let rgbaOpaque = BrowserTab.parseCSSColor("rgba(255, 255, 255, 1)")
+        XCTAssertNotNil(rgbaOpaque)
+
+        XCTAssertNil(BrowserTab.parseCSSColor("rgba(0, 0, 0, 0)"))
+        XCTAssertNil(BrowserTab.parseCSSColor("transparent"))
+        XCTAssertNil(BrowserTab.parseCSSColor("not-a-color"))
+    }
 }

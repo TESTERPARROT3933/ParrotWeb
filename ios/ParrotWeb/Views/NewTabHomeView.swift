@@ -4,6 +4,8 @@ struct NewTabHomeView: View {
     @ObservedObject var tab: BrowserTab
     @ObservedObject var model: BrowserModel
     @ObservedObject var settings: BrowserSettings
+    var topInset: CGFloat = 0
+    var bottomInset: CGFloat = 0
 
     @State private var searchText: String = ""
     @State private var showingAddShortcut: Bool = false
@@ -197,7 +199,8 @@ struct NewTabHomeView: View {
                         .padding(.horizontal, 20)
                     }
                 }
-                .padding(.bottom, 40)
+                .padding(.top, topInset)
+                .padding(.bottom, max(40, bottomInset + 20))
             }
         }
         .alert(editingShortcut == nil ? "Add Quick Dial" : "Edit Quick Dial", isPresented: $showingAddShortcut) {

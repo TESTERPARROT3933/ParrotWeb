@@ -43,44 +43,44 @@ struct IPadBrowserShell: View {
         let compactBarOpacity = Double(max(0, (progress - 0.35) / 0.65))
         let tabStripH = settings.toolbarDensity.iPadTabStripHeight
         let barH = settings.toolbarDensity.iPadBarHeight
+        let isHorizontalTabs = (settings.tabBarStyle == .horizontal)
         let isInWebFS = (model.activeTab?.isInWebFullscreen ?? false)
+        let expandedTopChromeInset: CGFloat = isInWebFS
+            ? 0
+            : ((isHorizontalTabs ? (tabStripH + 8) : 0) + (barH + 12) + 4)
+        let pageThemeSwiftColor = model.activeTab?.pageThemeColor.map { Color(uiColor: $0) }
 
         GeometryReader { geo in
             let topSafeInset = geo.safeAreaInsets.top
-            ZStack(alignment: .top) {
-                // Clean frosted status-bar backdrop strictly behind safeAreaInsets.top (never clips page content)
-                if !isInWebFS {
-                    StatusBarGlassBackdrop(
-                        mode: mode,
-                        accent: settings.accentColor,
-                        colorScheme: colorScheme,
-                        intensity: glassTintOpacity,
-                        height: topSafeInset
-                    )
+            HStack(spacing: 0) {
+                if !isCollapsed && !isHorizontalTabs && model.isSidebarVisible {
+                    verticalSidebar(modeTint: modeTint, chromeBg: chromeBg)
+                        .frame(width: 248)
+                    Divider()
                 }
 
-                // Workspace respects top safe area so web pages never clip under the status bar
-                HStack(spacing: 0) {
-                    if !isCollapsed && settings.tabBarStyle == .sidebar && model.isSidebarVisible {
-                        verticalSidebar(modeTint: modeTint, chromeBg: chromeBg)
-                            .frame(width: 248)
-                        Divider()
+                // Full-bleed web canvas with floating Liquid Glass capsules overlaid directly on top (zero black box)
+                ZStack(alignment: .top) {
+                    webWorkspaceArea(modeTint: modeTint, topChromeInset: expandedTopChromeInset)
+                        .ignoresSafeArea(.container, edges: [.top, .bottom])
+
+                    // Subtle top-edge gradient scrim behind status bar (fades smoothly to .clear)
+                    if !isInWebFS {
+                        StatusBarGlassBackdrop(
+                            mode: mode,
+                            accent: settings.accentColor,
+                            colorScheme: colorScheme,
+                            intensity: glassTintOpacity,
+                            height: topSafeInset,
+                            pageTint: pageThemeSwiftColor
+                        )
                     }
 
-                    webWorkspaceArea(modeTint: modeTint)
-                        .ignoresSafeArea(.container, edges: isInWebFS ? [.top, .bottom] : [.bottom])
-
-                    if !isCollapsed && model.isSidePanelOpen {
-                        Divider()
-                        SidePanelView(model: model)
-                            .frame(width: 312)
-                    }
-                }
-                .safeAreaInset(edge: .top, spacing: 0) {
+                    // Floating Liquid Glass chrome overlaid directly over the live full-bleed webpage
                     if !isInWebFS {
                         VStack(spacing: 0) {
                             VStack(spacing: 0) {
-                                if settings.tabBarStyle == .horizontal {
+                                if isHorizontalTabs {
                                     horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
                                         .frame(height: max(0, (tabStripH + 8) * (1 - progress)))
                                         .offset(y: -(tabStripH + 8) * progress)
@@ -108,17 +108,24 @@ struct IPadBrowserShell: View {
                         }
                         .background(Color.clear)
                     }
-                }
 
-                // Firefox-style floating Liquid Glass domain pill positioned strictly BELOW the status bar
-                if let tab = model.activeTab, !isInWebFS, progress > 0.3 {
-                    LiquidGlassGroup {
-                        collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
+                    // Firefox-style floating Liquid Glass domain pill positioned strictly BELOW the status bar
+                    if let tab = model.activeTab, !isInWebFS, progress > 0.3 {
+                        LiquidGlassGroup {
+                            collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
+                        }
+                        .padding(.top, 6)
+                        .opacity(compactBarOpacity)
+                        .scaleEffect(CGFloat(0.94 + (0.06 * compactBarOpacity)))
+                        .allowsHitTesting(progress >= 0.5)
                     }
-                    .padding(.top, 6)
-                    .opacity(compactBarOpacity)
-                    .scaleEffect(CGFloat(0.94 + (0.06 * compactBarOpacity)))
-                    .allowsHitTesting(progress >= 0.5)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                if !isCollapsed && model.isSidePanelOpen {
+                    Divider()
+                    SidePanelView(model: model)
+                        .frame(width: 312)
                 }
             }
         }
@@ -960,7 +967,7 @@ struct IPadBrowserShell: View {
 
     // MARK: - Split View Workspace
 
-    private func webWorkspaceArea(modeTint: Color) -> some View {
+    private func webWorkspaceArea(modeTint: Color, topChromeInset: CGFloat) -> some View {
         GeometryReader { geo in
             if model.isSplitViewActive, let primary = model.activeTab, let secondary = model.secondaryTab {
                 let dividerWidth: CGFloat = 10
@@ -969,7 +976,7 @@ struct IPadBrowserShell: View {
                 let rightWidth = available - leftWidth
 
                 HStack(spacing: 0) {
-                    WebPaneView(tab: primary, model: model, settings: settings, isPrimary: true)
+                    WebPaneView(tab: primary, model: model, settings: settings, isPrimary: true, topChromeInset: topChromeInset)
                         .frame(width: leftWidth)
 
                     ZStack {
@@ -987,11 +994,11 @@ struct IPadBrowserShell: View {
                             }
                     )
 
-                    WebPaneView(tab: secondary, model: model, settings: settings, isPrimary: false)
+                    WebPaneView(tab: secondary, model: model, settings: settings, isPrimary: false, topChromeInset: topChromeInset)
                         .frame(width: rightWidth)
                 }
             } else if let primary = model.activeTab {
-                WebPaneView(tab: primary, model: model, settings: settings, isPrimary: true)
+                WebPaneView(tab: primary, model: model, settings: settings, isPrimary: true, topChromeInset: topChromeInset)
             }
         }
     }

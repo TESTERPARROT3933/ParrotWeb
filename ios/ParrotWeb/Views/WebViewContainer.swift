@@ -4,15 +4,31 @@ import WebKit
 
 struct WebViewRepresentable: UIViewControllerRepresentable {
     let tab: BrowserTab
+    var topChromeInset: CGFloat = 0
+    var bottomChromeInset: CGFloat = 0
+    var isFullscreen: Bool = false
+    var underPageColor: UIColor? = nil
 
     func makeUIViewController(context: Context) -> WebViewHostViewController {
         let controller = WebViewHostViewController()
-        controller.attach(webView: tab.webView)
+        controller.attach(
+            webView: tab.webView,
+            topChromeInset: topChromeInset,
+            bottomChromeInset: bottomChromeInset,
+            isFullscreen: isFullscreen,
+            underPageColor: underPageColor
+        )
         return controller
     }
 
     func updateUIViewController(_ uiViewController: WebViewHostViewController, context: Context) {
-        uiViewController.attach(webView: tab.webView)
+        uiViewController.attach(
+            webView: tab.webView,
+            topChromeInset: topChromeInset,
+            bottomChromeInset: bottomChromeInset,
+            isFullscreen: isFullscreen,
+            underPageColor: underPageColor
+        )
     }
 }
 
@@ -20,13 +36,33 @@ struct WebViewRepresentable: UIViewControllerRepresentable {
 /// has a proper UIViewController presentation hierarchy for Desktop YouTube / HTML5 Element Fullscreen.
 final class WebViewHostViewController: UIViewController {
     private weak var currentWebView: WKWebView?
+    private var lastTopChromeInset: CGFloat = 0
+    private var lastBottomChromeInset: CGFloat = 0
+    private var lastIsFullscreen: Bool = false
+    private var lastUnderPageColor: UIColor?
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = .clear
     }
 
-    func attach(webView: WKWebView) {
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        applyChromeInsetsIfNeeded()
+    }
+
+    func attach(
+        webView: WKWebView,
+        topChromeInset: CGFloat = 0,
+        bottomChromeInset: CGFloat = 0,
+        isFullscreen: Bool = false,
+        underPageColor: UIColor? = nil
+    ) {
+        self.lastTopChromeInset = topChromeInset
+        self.lastBottomChromeInset = bottomChromeInset
+        self.lastIsFullscreen = isFullscreen
+        self.lastUnderPageColor = underPageColor
+
         // CRITICAL: Never reparent, detach, or mutate constraints while WebKit is entering/in/exiting
         // HTML5 Element Fullscreen (e.g. Desktop YouTube fullscreen), otherwise WebKit blanks the video.
         if webView.fullscreenState != .notInFullscreen {
@@ -38,27 +74,58 @@ final class WebViewHostViewController: UIViewController {
         }
 
         loadViewIfNeeded()
-        if currentWebView === webView && webView.superview === view {
-            return
-        }
-        for subview in view.subviews where subview !== webView {
-            if let existingWebView = subview as? WKWebView, existingWebView.fullscreenState != .notInFullscreen {
-                continue
+        if currentWebView !== webView || webView.superview !== view {
+            for subview in view.subviews where subview !== webView {
+                if let existingWebView = subview as? WKWebView, existingWebView.fullscreenState != .notInFullscreen {
+                    continue
+                }
+                subview.removeFromSuperview()
             }
-            subview.removeFromSuperview()
+            if webView.superview !== view {
+                webView.removeFromSuperview()
+                webView.translatesAutoresizingMaskIntoConstraints = false
+                view.addSubview(webView)
+                NSLayoutConstraint.activate([
+                    webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                    webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                    webView.topAnchor.constraint(equalTo: view.topAnchor),
+                    webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+                ])
+            }
+            currentWebView = webView
         }
-        if webView.superview !== view {
-            webView.removeFromSuperview()
-            webView.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(webView)
-            NSLayoutConstraint.activate([
-                webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-                webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                webView.topAnchor.constraint(equalTo: view.topAnchor),
-                webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
-            ])
+
+        applyChromeInsetsIfNeeded()
+    }
+
+    private func applyChromeInsetsIfNeeded() {
+        guard let webView = currentWebView,
+              webView.fullscreenState == .notInFullscreen else { return }
+
+        // Blend top safe-area & overscroll area seamlessly with the active site (no black box)
+        view.backgroundColor = lastUnderPageColor ?? .clear
+        webView.underPageBackgroundColor = lastUnderPageColor
+        webView.scrollView.backgroundColor = lastUnderPageColor ?? .clear
+
+        let sv = webView.scrollView
+        if sv.contentInsetAdjustmentBehavior != .never {
+            sv.contentInsetAdjustmentBehavior = .never
         }
-        currentWebView = webView
+
+        let targetTop = lastIsFullscreen ? 0 : (view.safeAreaInsets.top + lastTopChromeInset)
+        let targetBottom = lastIsFullscreen ? 0 : (view.safeAreaInsets.bottom + lastBottomChromeInset)
+        let oldTop = sv.contentInset.top
+        let oldBottom = sv.contentInset.bottom
+
+        if abs(targetTop - oldTop) > 0.5 || abs(targetBottom - oldBottom) > 0.5 {
+            let wasAtTop = (oldTop <= 0.5 && sv.contentOffset.y <= 2) || abs(sv.contentOffset.y + oldTop) <= 6
+            let nextInsets = UIEdgeInsets(top: targetTop, left: 0, bottom: targetBottom, right: 0)
+            sv.contentInset = nextInsets
+            sv.scrollIndicatorInsets = nextInsets
+            if wasAtTop {
+                sv.contentOffset = CGPoint(x: sv.contentOffset.x, y: -targetTop)
+            }
+        }
     }
 }
 
@@ -67,19 +134,34 @@ struct WebPaneView: View {
     @ObservedObject var model: BrowserModel
     @ObservedObject var settings: BrowserSettings
     let isPrimary: Bool
+    var topChromeInset: CGFloat = 0
+    var bottomChromeInset: CGFloat = 0
 
     var body: some View {
         ZStack(alignment: .top) {
             if tab.url == nil {
-                NewTabHomeView(tab: tab, model: model, settings: settings)
-                    .id("newtab-\(tab.id.uuidString)")
+                NewTabHomeView(
+                    tab: tab,
+                    model: model,
+                    settings: settings,
+                    topInset: topChromeInset,
+                    bottomInset: bottomChromeInset
+                )
+                .id("newtab-\(tab.id.uuidString)")
             } else {
-                WebViewRepresentable(tab: tab)
-                    .id("web-\(tab.id.uuidString)")
-                    .ignoresSafeArea(.container, edges: tab.isInWebFullscreen ? [.top, .bottom] : [.bottom])
+                WebViewRepresentable(
+                    tab: tab,
+                    topChromeInset: tab.isInWebFullscreen ? 0 : topChromeInset,
+                    bottomChromeInset: tab.isInWebFullscreen ? 0 : bottomChromeInset,
+                    isFullscreen: tab.isInWebFullscreen,
+                    underPageColor: tab.pageThemeColor
+                )
+                .id("web-\(tab.id.uuidString)")
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
 
                 if let loadError = tab.loadError {
                     WebErrorPageView(error: loadError, tab: tab, model: model, settings: settings)
+                        .padding(.top, topChromeInset)
                         .transition(.opacity)
                 }
             }
@@ -89,7 +171,7 @@ struct WebPaneView: View {
                     model.isFindBarVisible = false
                 }
                 .padding(.horizontal, 12)
-                .padding(.top, 8)
+                .padding(.top, topChromeInset + 8)
             }
         }
     }

@@ -18,6 +18,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     @Published var isSecure: Bool = true
     @Published var certificateInfo: SecurityCertificateInfo?
     @Published var loadError: WebLoadError?
+    @Published var pageThemeColor: UIColor?
     private var allowInsecureHTTPHost: String?
     @Published var snapshotImage: UIImage?
     @Published var faviconImage: UIImage?
@@ -220,6 +221,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         self.needsReloadAfterTermination = false
         self.url = url
         self.loadError = nil
+        self.pageThemeColor = nil
+        self.webView.underPageBackgroundColor = nil
+        self.webView.scrollView.backgroundColor = .clear
         self.isTranslated = false
         self.translatedLanguageCode = nil
         self.readerModeEnabled = false
@@ -243,6 +247,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         self.url = nil
         self.title = "New Tab"
         self.loadError = nil
+        self.pageThemeColor = nil
+        self.webView.underPageBackgroundColor = nil
+        self.webView.scrollView.backgroundColor = .clear
         self.isLoading = false
         self.isSecure = true
         self.isUserActivelyDragging = false
@@ -890,9 +897,111 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             if let currentURL = webView.url {
                 self.onDidCommitNavigation?(self, currentURL, self.title)
             }
+            self.samplePageThemeColor()
             self.refreshFavicon()
             self.captureSnapshot()
         }
+    }
+
+    /// Samples `<meta name="theme-color">` or computed `body`/`html` background color
+    /// so the top safe-area & overscroll region match the active website instead of showing a black box.
+    func samplePageThemeColor() {
+        let js = """
+        (function() {
+          try {
+            var isDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            var metas = document.querySelectorAll('meta[name="theme-color"]');
+            for (var i = 0; i < metas.length; i++) {
+              var m = metas[i];
+              var media = m.getAttribute('media');
+              var content = (m.getAttribute('content') || '').trim();
+              if (!content) continue;
+              if (!media || (window.matchMedia && window.matchMedia(media).matches)) {
+                return content;
+              }
+            }
+            var body = document.body;
+            if (body) {
+              var bc = getComputedStyle(body).backgroundColor || '';
+              if (bc && bc !== 'transparent' && !/^rgba\\(\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*0(\\.0+)?\\s*\\)$/i.test(bc)) {
+                return bc;
+              }
+            }
+            var root = document.documentElement;
+            if (root) {
+              var rc = getComputedStyle(root).backgroundColor || '';
+              if (rc && rc !== 'transparent' && !/^rgba\\(\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*0(\\.0+)?\\s*\\)$/i.test(rc)) {
+                return rc;
+              }
+            }
+            return isDark ? '#202124' : '#FFFFFF';
+          } catch (e) { return ''; }
+        })();
+        """
+        webView.evaluateJavaScript(js) { [weak self] result, _ in
+            guard let raw = result as? String,
+                  let color = Self.parseCSSColor(raw) else { return }
+            Task { @MainActor in
+                guard let self else { return }
+                self.pageThemeColor = color
+                self.webView.underPageBackgroundColor = color
+                self.webView.scrollView.backgroundColor = color
+            }
+        }
+    }
+
+    static func parseCSSColor(_ raw: String) -> UIColor? {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !s.isEmpty, s != "transparent" else { return nil }
+
+        if s.hasPrefix("#") {
+            let hex = String(s.dropFirst())
+            var val: UInt64 = 0
+            guard Scanner(string: hex).scanHexInt64(&val) else { return nil }
+            switch hex.count {
+            case 3:
+                let r = CGFloat((val >> 8) & 0xF) / 15.0
+                let g = CGFloat((val >> 4) & 0xF) / 15.0
+                let b = CGFloat(val & 0xF) / 15.0
+                return UIColor(red: r, green: g, blue: b, alpha: 1.0)
+            case 6:
+                let r = CGFloat((val >> 16) & 0xFF) / 255.0
+                let g = CGFloat((val >> 8) & 0xFF) / 255.0
+                let b = CGFloat(val & 0xFF) / 255.0
+                return UIColor(red: r, green: g, blue: b, alpha: 1.0)
+            case 8:
+                let r = CGFloat((val >> 24) & 0xFF) / 255.0
+                let g = CGFloat((val >> 16) & 0xFF) / 255.0
+                let b = CGFloat((val >> 8) & 0xFF) / 255.0
+                let a = CGFloat(val & 0xFF) / 255.0
+                if a <= 0.01 { return nil }
+                return UIColor(red: r, green: g, blue: b, alpha: a)
+            default:
+                return nil
+            }
+        }
+
+        if (s.hasPrefix("rgb(") || s.hasPrefix("rgba(")) && s.hasSuffix(")") {
+            guard let openIdx = s.firstIndex(of: "("), let closeIdx = s.lastIndex(of: ")") else { return nil }
+            let inner = s[s.index(after: openIdx)..<closeIdx]
+            let parts = inner
+                .replacingOccurrences(of: "/", with: ",")
+                .split(separator: ",")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            guard parts.count >= 3,
+                  let r = Double(parts[0]),
+                  let g = Double(parts[1]),
+                  let b = Double(parts[2]) else { return nil }
+            let a = parts.count >= 4 ? (Double(parts[3]) ?? 1.0) : 1.0
+            if a <= 0.01 { return nil }
+            return UIColor(
+                red: CGFloat(max(0, min(255, r)) / 255.0),
+                green: CGFloat(max(0, min(255, g)) / 255.0),
+                blue: CGFloat(max(0, min(255, b)) / 255.0),
+                alpha: CGFloat(max(0, min(1, a)))
+            )
+        }
+        return nil
     }
 
     nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

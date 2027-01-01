@@ -323,32 +323,52 @@ struct LiquidGlassCircleModifier: ViewModifier {
     }
 }
 
-/// Lightweight frosted glass backdrop strictly confined behind the system status bar safe area.
-/// Ensures status bar clock/battery icons remain crisp without clipping webpage content underneath.
+/// Subtle top-edge gradient scrim behind the system status bar.
+/// Fades smoothly from soft page/glass tint to `.clear` so status bar icons stay crisp with zero black box.
 struct StatusBarGlassBackdrop: View {
     var mode: BrowsingMode
     var accent: Color
     var colorScheme: ColorScheme
     var intensity: Double
     var height: CGFloat
+    var pageTint: Color? = nil
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack(alignment: .bottom) {
-                Rectangle().fill(.ultraThinMaterial)
-                Rectangle().fill(
-                    ThemePalette.statusBarBackdropColor(
-                        for: mode,
-                        accent: accent,
-                        colorScheme: colorScheme,
-                        intensity: intensity
-                    )
-                )
-                Rectangle()
-                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06))
-                    .frame(height: 0.5)
+        let baseTint: Color = {
+            if let pageTint {
+                return pageTint.opacity(colorScheme == .dark ? 0.52 : 0.48)
             }
-            .frame(height: max(0, height))
+            return ThemePalette.statusBarBackdropColor(
+                for: mode,
+                accent: accent,
+                colorScheme: colorScheme,
+                intensity: intensity
+            )
+        }()
+        let accentWash = ThemePalette.modeTint(for: mode, accent: accent)
+            .opacity(max(0.04, min(0.18, intensity * 0.6)))
+
+        VStack(spacing: 0) {
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        baseTint,
+                        baseTint.opacity(0.45),
+                        Color.clear
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                LinearGradient(
+                    colors: [
+                        accentWash,
+                        Color.clear
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+            .frame(height: max(0, height + 20))
             Spacer(minLength: 0)
         }
         .ignoresSafeArea(.container, edges: .top)

@@ -33,34 +33,45 @@ struct IPhoneBrowserShell: View {
         let compactBarOpacity = Double(max(0, (progress - 0.35) / 0.65))
         let isTopBar = (settings.compactBarPosition == .top)
         let isInWebFS = (model.activeTab?.isInWebFullscreen ?? false)
+        let expandedChromeInset: CGFloat = isInWebFS ? 0 : 108
+        let pageThemeSwiftColor = model.activeTab?.pageThemeColor.map { Color(uiColor: $0) }
 
         GeometryReader { geo in
             let topSafeInset = geo.safeAreaInsets.top
             ZStack(alignment: isTopBar ? .top : .bottom) {
-                // Clean frosted status-bar backdrop strictly behind safeAreaInsets.top (never clips page content)
+                // Full-bleed WebView behind floating Liquid Glass capsules (zero black box)
+                if let tab = model.activeTab {
+                    WebPaneView(
+                        tab: tab,
+                        model: model,
+                        settings: settings,
+                        isPrimary: true,
+                        topChromeInset: isTopBar ? expandedChromeInset : 0,
+                        bottomChromeInset: isTopBar ? 0 : expandedChromeInset
+                    )
+                    .ignoresSafeArea(.container, edges: [.top, .bottom])
+                }
+
+                // Subtle top-edge gradient scrim behind status bar (fades smoothly to .clear)
                 if !isInWebFS {
                     StatusBarGlassBackdrop(
                         mode: mode,
                         accent: settings.accentColor,
                         colorScheme: colorScheme,
                         intensity: glassTintOpacity,
-                        height: topSafeInset
+                        height: topSafeInset,
+                        pageTint: pageThemeSwiftColor
                     )
                 }
 
-                if let tab = model.activeTab {
-                    WebPaneView(tab: tab, model: model, settings: settings, isPrimary: true)
-                        .ignoresSafeArea(.container, edges: isInWebFS ? [.top, .bottom] : [.bottom])
-                        .safeAreaInset(edge: isTopBar ? .top : .bottom, spacing: 0) {
-                            if !isInWebFS {
-                                compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                                    .opacity(fullBarOpacity)
-                                    .allowsHitTesting(progress < 0.5)
-                                    .frame(height: max(0, 108 * (1 - progress)))
-                                    .clipped()
-                                    .background(Color.clear)
-                            }
-                        }
+                // Floating Liquid Glass omnibox & action capsules overlaid directly on top of the web canvas
+                if !isInWebFS {
+                    compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                        .opacity(fullBarOpacity)
+                        .allowsHitTesting(progress < 0.5)
+                        .frame(height: max(0, 108 * (1 - progress)))
+                        .clipped()
+                        .background(Color.clear)
                 }
 
                 // Floating theme-tinted Liquid Glass domain pill positioned strictly outside status bar / home indicator
