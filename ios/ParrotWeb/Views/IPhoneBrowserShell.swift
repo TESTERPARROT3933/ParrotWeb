@@ -329,16 +329,19 @@ struct IPhoneBrowserShell: View {
             )
 
             // Compact floating Liquid Glass action capsule
-            HStack(spacing: 6) {
+            // Keep `interactive: false` on multi-button container capsule so wide finger taps reach child buttons.
+            HStack(spacing: 4) {
                 Button { model.activeTab?.goBack() } label: {
                     Image(systemName: ThemePalette.backSymbol(isRTL: settings.isRTL))
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .contentShape(Rectangle())
                 }
                 .disabled(!(model.activeTab?.canGoBack ?? false))
 
                 Button { model.activeTab?.goForward() } label: {
                     Image(systemName: ThemePalette.forwardSymbol(isRTL: settings.isRTL))
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .contentShape(Rectangle())
                 }
                 .disabled(!(model.activeTab?.canGoForward ?? false))
 
@@ -356,7 +359,8 @@ struct IPhoneBrowserShell: View {
                     Image(systemName: "plus.circle.fill")
                         .font(.title3)
                         .foregroundStyle(modeTint)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .contentShape(Rectangle())
                 } primaryAction: {
                     _ = model.createTab(mode: mode, url: nil, select: true)
                 }
@@ -371,24 +375,26 @@ struct IPhoneBrowserShell: View {
                         Text("\(min(99, model.tabs.count))")
                             .font(.caption2.weight(.bold))
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                    .contentShape(Rectangle())
                 }
 
                 Button {
                     model.activeSheet = .pageMenu
                 } label: {
                     Image(systemName: "ellipsis.circle")
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .contentShape(Rectangle())
                 }
             }
             .buttonStyle(.plain)
             .font(.body)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
             .liquidGlassCapsule(
                 tint: modeTint,
                 tintOpacity: max(0.08, settings.glassIntensity * 0.72),
-                interactive: true
+                interactive: false
             )
         }
         .padding(.horizontal, 12)

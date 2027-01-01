@@ -47,7 +47,7 @@ struct IPadBrowserShell: View {
         let isInWebFS = (model.activeTab?.isInWebFullscreen ?? false)
         let expandedTopChromeInset: CGFloat = isInWebFS
             ? 0
-            : ((isHorizontalTabs ? (tabStripH + 8) : 0) + (barH + 12) + 4)
+            : ((isHorizontalTabs ? (tabStripH + 18) : 0) + (barH + 14) + 4)
         let pageThemeSwiftColor = model.activeTab?.pageThemeColor.map { Color(uiColor: $0) }
 
         GeometryReader { geo in
@@ -82,15 +82,15 @@ struct IPadBrowserShell: View {
                             VStack(spacing: 0) {
                                 if isHorizontalTabs {
                                     horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
-                                        .frame(height: max(0, (tabStripH + 8) * (1 - progress)))
-                                        .offset(y: -(tabStripH + 8) * progress)
+                                        .frame(height: max(0, (tabStripH + 18) * (1 - progress)))
+                                        .offset(y: -(tabStripH + 18) * progress)
                                         .opacity(tabBarOpacity)
                                         .clipped()
                                 }
 
                                 topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                                    .frame(height: max(0, (barH + 12) * (1 - progress)))
-                                    .offset(y: -(barH + 12) * 0.35 * progress)
+                                    .frame(height: max(0, (barH + 14) * (1 - progress)))
+                                    .offset(y: -(barH + 14) * 0.35 * progress)
                                     .opacity(fullBarOpacity)
                                     .allowsHitTesting(progress < 0.5)
                                     .clipped()
@@ -213,7 +213,9 @@ struct IPadBrowserShell: View {
         return LiquidGlassGroup(spacing: 10) {
         HStack(spacing: 10) {
             // Left floating glass navigation pill: Sidebar, Back, Forward, Reload
-            HStack(spacing: 12) {
+            // NOTE: Keep `interactive: false` on multi-button container capsules so iOS 26 GlassEffect
+            // never intercepts wide finger touches meant for child buttons (Apple Pencil only hid the bug).
+            HStack(spacing: 0) {
                 if settings.tabBarStyle == .sidebar {
                     Button {
                         withAnimation(settings.reducedMotion ? nil : .easeInOut(duration: 0.2)) {
@@ -222,18 +224,27 @@ struct IPadBrowserShell: View {
                     } label: {
                         Image(systemName: "sidebar.leading")
                             .foregroundStyle(model.isSidebarVisible ? modeTint : .primary)
+                            .frame(width: 34, height: 34)
+                            .contentShape(Rectangle())
                     }
+                    .accessibilityLabel("Sidebar")
                 }
 
                 Button { model.activeTab?.goBack() } label: {
                     Image(systemName: ThemePalette.backSymbol(isRTL: settings.isRTL))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
                 }
                 .disabled(!(model.activeTab?.canGoBack ?? false))
+                .accessibilityLabel("Back")
 
                 Button { model.activeTab?.goForward() } label: {
                     Image(systemName: ThemePalette.forwardSymbol(isRTL: settings.isRTL))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
                 }
                 .disabled(!(model.activeTab?.canGoForward ?? false))
+                .accessibilityLabel("Forward")
 
                 Button {
                     if model.activeTab?.isLoading == true {
@@ -243,16 +254,19 @@ struct IPadBrowserShell: View {
                     }
                 } label: {
                     Image(systemName: model.activeTab?.isLoading == true ? "xmark" : "arrow.clockwise")
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
                 }
+                .accessibilityLabel(model.activeTab?.isLoading == true ? "Stop" : "Reload")
             }
             .font(.system(size: 14.5, weight: .medium))
             .buttonStyle(.plain)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
             .liquidGlassCapsule(
                 tint: modeTint,
                 tintOpacity: max(0.08, settings.glassIntensity * 0.7),
-                interactive: true
+                interactive: false
             )
             .fixedSize(horizontal: true, vertical: false)
 
@@ -413,6 +427,8 @@ struct IPadBrowserShell: View {
                             Image(systemName: "doc.on.doc")
                                 .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(.secondary)
+                                .frame(width: 28, height: 28)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Copy URL")
@@ -422,6 +438,8 @@ struct IPadBrowserShell: View {
                         Image(systemName: "doc.plaintext")
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle((model.activeTab?.readerModeEnabled ?? false) ? modeTint : .secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Reader Mode")
@@ -430,6 +448,8 @@ struct IPadBrowserShell: View {
                         Image(systemName: "translate")
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle((model.activeTab?.isTranslated ?? false) ? modeTint : .secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Translate")
@@ -438,13 +458,15 @@ struct IPadBrowserShell: View {
                         Image(systemName: model.isBookmarked(model.activeTab?.url) ? "star.fill" : "star")
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(model.isBookmarked(model.activeTab?.url) ? modeTint : .secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Bookmark")
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 7)
+            .padding(.vertical, 6)
             .frame(minWidth: 160, maxWidth: .infinity)
             .layoutPriority(1)
             .liquidGlassCapsule(
@@ -454,7 +476,8 @@ struct IPadBrowserShell: View {
             )
 
             // Right floating glass utility pill: extra pinned actions, Split View, Side Panel, Tabs, More, Account
-            HStack(spacing: 11) {
+            // Keep `interactive: false` on multi-button container capsule so finger taps hit buttons reliably.
+            HStack(spacing: 0) {
                 ForEach(extraPinned) { action in
                     pinnedActionButton(action, modeTint: modeTint)
                 }
@@ -464,6 +487,8 @@ struct IPadBrowserShell: View {
                 } label: {
                     Image(systemName: "rectangle.split.2x1")
                         .foregroundStyle(model.isSplitViewActive ? modeTint : .primary)
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Split View")
 
@@ -474,6 +499,8 @@ struct IPadBrowserShell: View {
                 } label: {
                     Image(systemName: "sidebar.trailing")
                         .foregroundStyle(model.isSidePanelOpen ? modeTint : .primary)
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Side Panel")
 
@@ -488,6 +515,8 @@ struct IPadBrowserShell: View {
                             .font(.system(size: 10.5, weight: .bold, design: .rounded))
                             .foregroundStyle(.primary)
                     }
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Tabs")
 
@@ -495,6 +524,8 @@ struct IPadBrowserShell: View {
                     model.activeSheet = .pageMenu
                 } label: {
                     Image(systemName: "ellipsis.circle")
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("More")
 
@@ -502,17 +533,19 @@ struct IPadBrowserShell: View {
                     model.activeSheet = .account
                 } label: {
                     AccountAvatarView(account: model.accountStore.activeAccount, size: 24)
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Account")
             }
             .font(.system(size: 15, weight: .medium))
             .buttonStyle(.plain)
-            .padding(.horizontal, 13)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
             .liquidGlassCapsule(
                 tint: modeTint,
                 tintOpacity: max(0.08, settings.glassIntensity * 0.7),
-                interactive: true
+                interactive: false
             )
             .fixedSize(horizontal: true, vertical: false)
         }
@@ -528,11 +561,15 @@ struct IPadBrowserShell: View {
             Button { model.activeSheet = .translate } label: {
                 Image(systemName: action.sfSymbol)
                     .foregroundStyle((model.activeTab?.isTranslated ?? false) ? modeTint : .primary)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
             }
         case .readerMode:
             Button { model.activeSheet = .readerOptions } label: {
                 Image(systemName: action.sfSymbol)
                     .foregroundStyle((model.activeTab?.readerModeEnabled ?? false) ? modeTint : .primary)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
             }
         case .forceDark:
             Button {
@@ -543,19 +580,27 @@ struct IPadBrowserShell: View {
             } label: {
                 Image(systemName: action.sfSymbol)
                     .foregroundStyle((model.activeTab?.forceDarkEnabled ?? false) ? modeTint : .primary)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
             }
         case .sendTab:
             Button { model.activeSheet = .sendTab() } label: {
                 Image(systemName: action.sfSymbol)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
             }
         case .downloads:
             Button { model.activeSheet = .downloads } label: {
                 Image(systemName: action.sfSymbol)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
             }
         case .splitView:
             Button { model.toggleSplitView() } label: {
                 Image(systemName: action.sfSymbol)
                     .foregroundStyle(model.isSplitViewActive ? modeTint : .primary)
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
             }
         }
     }
@@ -632,16 +677,18 @@ struct IPadBrowserShell: View {
                                     Image(systemName: "xmark")
                                         .font(.system(size: 10, weight: .semibold))
                                         .foregroundStyle(.secondary)
+                                        .frame(width: 24, height: 24)
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
                         .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 5)
                         .liquidGlassCapsule(
                             tint: isActive ? tabTint : modeTint,
                             tintOpacity: isActive ? max(0.20, settings.glassIntensity * 1.35) : max(0.06, settings.glassIntensity * 0.42),
-                            interactive: true
+                            interactive: false
                         )
                         .overlay {
                             if let group {
@@ -724,9 +771,9 @@ struct IPadBrowserShell: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 6)
-            .padding(.bottom, 2)
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
         }
         .background(Color.clear)
         .alert("New Tab Group", isPresented: $showingNewGroupAlert) {

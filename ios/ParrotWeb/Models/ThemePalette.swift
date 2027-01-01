@@ -429,11 +429,13 @@ struct LiquidGlassBarBackground: View {
 }
 
 extension View {
+    /// Default `interactive: false` so multi-button glass containers never intercept wide finger
+    /// taps on iOS/iPadOS 26 (pass `interactive: true` only on single-action glass buttons).
     func liquidGlass(
         cornerRadius: CGFloat = 14,
         tint: Color = .clear,
         tintOpacity: Double = 0.08,
-        interactive: Bool = true
+        interactive: Bool = false
     ) -> some View {
         modifier(LiquidGlassSurfaceModifier(
             cornerRadius: cornerRadius,
@@ -446,7 +448,7 @@ extension View {
     func liquidGlassCapsule(
         tint: Color = .clear,
         tintOpacity: Double = 0.08,
-        interactive: Bool = true
+        interactive: Bool = false
     ) -> some View {
         modifier(LiquidGlassCapsuleModifier(
             tint: tint,
@@ -458,7 +460,7 @@ extension View {
     func liquidGlassCircle(
         tint: Color = .clear,
         tintOpacity: Double = 0.08,
-        interactive: Bool = true
+        interactive: Bool = false
     ) -> some View {
         modifier(LiquidGlassCircleModifier(
             tint: tint,
