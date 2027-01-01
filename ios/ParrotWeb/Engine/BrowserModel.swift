@@ -457,6 +457,14 @@ final class BrowserModel: ObservableObject {
         tab.onContextAction = { [weak self] action in
             self?.handleContextMenuAction(action)
         }
+        tab.onWebContentProcessDidTerminate = { [weak self] terminatedTab in
+            guard let self else { return }
+            let isVisible = (terminatedTab.id == self.activeTabID)
+                || (self.isSplitViewActive && terminatedTab.id == self.splitSecondaryTabID)
+            if isVisible {
+                terminatedTab.reloadIfNeededAfterTermination()
+            }
+        }
 
         return tab
     }
@@ -486,6 +494,7 @@ final class BrowserModel: ObservableObject {
         if tab.workspaceID != activeWorkspaceID {
             activeWorkspaceID = tab.workspaceID
         }
+        tab.reloadIfNeededAfterTermination()
         syncOmniboxFromActiveTab()
         saveSession()
     }
@@ -540,7 +549,9 @@ final class BrowserModel: ObservableObject {
             _ = createTab(mode: .normal, url: nil, select: true)
         } else if activeTabID == tab.id {
             let nextIndex = min(index, tabs.count - 1)
-            activeTabID = tabs[nextIndex].id
+            let nextTab = tabs[nextIndex]
+            activeTabID = nextTab.id
+            nextTab.reloadIfNeededAfterTermination()
             syncOmniboxFromActiveTab()
         }
         saveSession()
@@ -630,12 +641,23 @@ final class BrowserModel: ObservableObject {
         return true
     }
 
+    func sendItemToDevice(url: URL, title: String, device: DiscoveredDevice) {
+        Task {
+            let ok = await sendTabService.sendTab(url: url, title: title, to: device)
+            showToast(ok ? "Sent to \(device.name)" : "Could not reach \(device.name)")
+        }
+    }
+
+    func presentSendTabSheet(url: URL? = nil, title: String? = nil) {
+        activeSheet = .sendTab(url: url, title: title)
+    }
+
     @discardableResult
     func handlePairingQR(_ raw: String) -> Bool {
         guard let device = SendTabService.parsePairingURI(raw) else { return false }
         sendTabService.addManualDevice(host: device.host, port: device.port, name: device.name, token: device.token)
         showToast("Paired with \(device.name)")
-        activeSheet = .sendTab
+        activeSheet = .sendTab()
         return true
     }
 
@@ -671,6 +693,8 @@ final class BrowserModel: ObservableObject {
             Task {
                 await saveImageToPhotos(from: url)
             }
+        case .sendToDevice(let url, let title):
+            activeSheet = .sendTab(url: url, title: title)
         }
     }
 

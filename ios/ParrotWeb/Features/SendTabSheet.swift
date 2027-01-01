@@ -3,6 +3,8 @@ import SwiftUI
 struct SendTabSheet: View {
     @ObservedObject var model: BrowserModel
     @ObservedObject var service: SendTabService
+    let targetURL: URL?
+    let targetTitle: String?
     @Environment(\.dismiss) private var dismiss
 
     @State private var sendingDeviceID: String?
@@ -12,21 +14,53 @@ struct SendTabSheet: View {
     @State private var manualToken: String = ""
     @State private var showingManualForm: Bool = false
 
+    init(
+        model: BrowserModel,
+        service: SendTabService,
+        targetURL: URL? = nil,
+        targetTitle: String? = nil
+    ) {
+        self.model = model
+        self.service = service
+        self.targetURL = targetURL
+        self.targetTitle = targetTitle
+    }
+
+    private var effectiveURL: URL? {
+        targetURL ?? model.activeTab?.url
+    }
+
+    private var effectiveTitle: String {
+        if let custom = targetTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !custom.isEmpty {
+            return custom
+        }
+        if let targetURL {
+            let last = targetURL.lastPathComponent
+            if !last.isEmpty && last != "/" { return last }
+            return targetURL.host ?? targetURL.absoluteString
+        }
+        return model.activeTab?.title ?? "Tab"
+    }
+
+    private var isCustomTarget: Bool {
+        targetURL != nil
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                if let tab = model.activeTab, let url = tab.url {
-                    Section("Current Tab") {
+                if let url = effectiveURL {
+                    Section(isCustomTarget ? "Item to Send" : "Current Tab") {
                         HStack(spacing: 10) {
                             FaviconView(
                                 url: url,
-                                explicitImage: tab.faviconImage,
-                                fallbackSymbol: "globe",
+                                explicitImage: isCustomTarget ? nil : model.activeTab?.faviconImage,
+                                fallbackSymbol: isCustomTarget ? "paperplane" : "globe",
                                 size: 22,
-                                allowThirdPartyFallback: tab.mode != .parrotMax
+                                allowThirdPartyFallback: (model.activeTab?.mode ?? .normal) != .parrotMax
                             )
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(tab.title)
+                                Text(effectiveTitle)
                                     .font(.subheadline.weight(.semibold))
                                     .lineLimit(1)
                                 Text(url.absoluteString)
@@ -52,7 +86,7 @@ struct SendTabSheet: View {
                     } else {
                         ForEach(service.allDevices) { device in
                             Button {
-                                sendActiveTab(to: device)
+                                sendTargetItem(to: device)
                             } label: {
                                 HStack(spacing: 12) {
                                     Image(systemName: device.sfSymbol)
@@ -76,7 +110,7 @@ struct SendTabSheet: View {
                                     }
                                 }
                             }
-                            .disabled(model.activeTab?.url == nil || sendingDeviceID != nil)
+                            .disabled(effectiveURL == nil || sendingDeviceID != nil)
                             .swipeActions {
                                 if device.id.hasPrefix("manual-") || device.id.hasPrefix("pair-") {
                                     Button("Remove", role: .destructive) {
@@ -124,7 +158,7 @@ struct SendTabSheet: View {
                     LabeledContent("Status", value: service.listeningPort > 0 ? "Listening on port \(service.listeningPort)" : "Starting...")
                 }
             }
-            .navigationTitle("Send Tab")
+            .navigationTitle(isCustomTarget ? "Send to Device" : "Send Tab")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -134,11 +168,11 @@ struct SendTabSheet: View {
         }
     }
 
-    private func sendActiveTab(to device: DiscoveredDevice) {
-        guard let tab = model.activeTab, let url = tab.url else { return }
+    private func sendTargetItem(to device: DiscoveredDevice) {
+        guard let url = effectiveURL else { return }
         sendingDeviceID = device.id
         Task {
-            let ok = await service.sendTab(url: url, title: tab.title, to: device)
+            let ok = await service.sendTab(url: url, title: effectiveTitle, to: device)
             sendingDeviceID = nil
             model.showToast(ok ? "Sent to \(device.name)" : "Could not reach \(device.name)")
             if ok {

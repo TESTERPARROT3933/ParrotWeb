@@ -113,12 +113,25 @@ struct BrowserRootView: View {
             titleVisibility: .visible
         ) {
             if let imgURL = model.tappedImageURL {
+                let imgTitle = model.tappedImageAlt.isEmpty
+                    ? (imgURL.lastPathComponent.isEmpty ? (imgURL.host ?? "Image") : imgURL.lastPathComponent)
+                    : model.tappedImageAlt
                 Button("Open Image in New Tab") {
                     model.handleContextMenuAction(.openInNewTab(imgURL))
                     model.tappedImageURL = nil
                 }
                 Button("Save Image to Photos") {
                     model.handleContextMenuAction(.saveImage(imgURL))
+                    model.tappedImageURL = nil
+                }
+                ForEach(sendTabService.allDevices.prefix(3)) { device in
+                    Button("Send Image to \(device.name)") {
+                        model.sendItemToDevice(url: imgURL, title: imgTitle, device: device)
+                        model.tappedImageURL = nil
+                    }
+                }
+                Button("Send Image to Device...") {
+                    model.handleContextMenuAction(.sendToDevice(imgURL, imgTitle))
                     model.tappedImageURL = nil
                 }
                 Button("Copy Image Address") {
@@ -263,8 +276,8 @@ struct BrowserRootView: View {
             }
         case .pageMenu:
             PageToolsMenuSheet(model: model, settings: settings)
-        case .sendTab:
-            SendTabSheet(model: model, service: model.sendTabService)
+        case .sendTab(let url, let title):
+            SendTabSheet(model: model, service: model.sendTabService, targetURL: url, targetTitle: title)
         case .account:
             AccountSheet(model: model, store: model.accountStore, sendTabService: model.sendTabService)
         case .oauthPopup(let url):

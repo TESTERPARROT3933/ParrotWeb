@@ -618,4 +618,70 @@ final class ParrotWebTests: XCTestCase {
             XCTFail("Failed to render colored QR")
         }
     }
+
+    @MainActor
+    func testBackgroundTabTerminationPreservesURLTitleAndAutoReloadsOnSelect() {
+        let suite = "test.bgterm.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = BrowserModel(
+            settings: BrowserSettings(defaults: defaults),
+            persistence: PersistenceStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+            passwordVault: PasswordVaultStore(service: suite)
+        )
+        let activeTab = model.createTab(mode: .normal, url: URL(string: "https://example.com/active"), select: true)
+        let bgURL = URL(string: "https://developer.apple.com/documentation/webkit")!
+        let bgTab = model.createTab(mode: .normal, url: bgURL, select: false)
+        bgTab.title = "WebKit Documentation"
+
+        // Simulate iPadOS jetsam terminating idle background WebContent process
+        bgTab.handleWebContentProcessTermination()
+
+        // URL and title must remain preserved (never reset to nil / "New Tab")
+        XCTAssertEqual(bgTab.url, bgURL)
+        XCTAssertEqual(bgTab.title, "WebKit Documentation")
+        XCTAssertTrue(bgTab.needsReloadAfterTermination)
+        XCTAssertEqual(model.activeTabID, activeTab.id)
+
+        // Selecting the background tab clears the pending reload flag and preserves its URL
+        model.selectTab(bgTab)
+        XCTAssertEqual(model.activeTabID, bgTab.id)
+        XCTAssertEqual(bgTab.url, bgURL)
+        XCTAssertFalse(bgTab.needsReloadAfterTermination)
+    }
+
+    @MainActor
+    func testSendAnyTabWithoutSwitchingAndSendImageContextAction() {
+        let suite = "test.sendtab.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        let model = BrowserModel(
+            settings: BrowserSettings(defaults: defaults),
+            persistence: PersistenceStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+            passwordVault: PasswordVaultStore(service: suite)
+        )
+        let tabA = model.createTab(mode: .normal, url: URL(string: "https://example.com/current"), select: true)
+        let tabBURL = URL(string: "https://wikipedia.org/wiki/Parrot")!
+        let tabB = model.createTab(mode: .normal, url: tabBURL, select: false)
+        tabB.title = "Parrot - Wikipedia"
+
+        // Opening Send Tab for non-active tab B must NOT switch activeTab away from tab A
+        model.presentSendTabSheet(url: tabB.url, title: tabB.title)
+        XCTAssertEqual(model.activeTabID, tabA.id)
+        if case .sendTab(let targetURL, let targetTitle) = model.activeSheet {
+            XCTAssertEqual(targetURL, tabBURL)
+            XCTAssertEqual(targetTitle, "Parrot - Wikipedia")
+        } else {
+            XCTFail("Expected AppSheet.sendTab with tab B URL and title")
+        }
+
+        // Send Image context action must open SendTabSheet targeted at the image URL without switching tabs
+        let imgURL = URL(string: "https://cdn.example.com/photos/parrot.png")!
+        model.handleContextMenuAction(.sendToDevice(imgURL, "parrot.png"))
+        XCTAssertEqual(model.activeTabID, tabA.id)
+        if case .sendTab(let targetURL, let targetTitle) = model.activeSheet {
+            XCTAssertEqual(targetURL, imgURL)
+            XCTAssertEqual(targetTitle, "parrot.png")
+        } else {
+            XCTFail("Expected AppSheet.sendTab with image URL and label")
+        }
+    }
 }

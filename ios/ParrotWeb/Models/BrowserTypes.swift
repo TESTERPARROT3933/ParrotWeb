@@ -760,6 +760,7 @@ enum ContextMenuAction {
     case shareURL(URL)
     case createQRCode(URL, String)
     case saveImage(URL)
+    case sendToDevice(URL, String)
 }
 
 enum AppSheet: Identifiable {
@@ -776,7 +777,7 @@ enum AppSheet: Identifiable {
     case readerOptions
     case sidePanel
     case pageMenu
-    case sendTab
+    case sendTab(url: URL? = nil, title: String? = nil)
     case account
     case oauthPopup(url: URL)
 
@@ -795,7 +796,7 @@ enum AppSheet: Identifiable {
         case .readerOptions: return "readerOptions"
         case .sidePanel: return "sidePanel"
         case .pageMenu: return "pageMenu"
-        case .sendTab: return "sendTab"
+        case .sendTab(let url, _): return "sendTab-\(url?.absoluteString ?? "active")"
         case .account: return "account"
         case .oauthPopup(let url): return "oauthPopup-\(url.absoluteString)"
         }

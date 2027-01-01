@@ -327,7 +327,7 @@ struct CommandPaletteSheet: View {
                         Label("Paste and Go", systemImage: "doc.on.clipboard")
                     }
                     Button {
-                        model.activeSheet = .sendTab
+                        model.activeSheet = .sendTab()
                     } label: {
                         Label("Send Tab to Device", systemImage: "paperplane")
                     }
@@ -453,7 +453,7 @@ struct PageToolsMenuSheet: View {
                         }
 
                         Button {
-                            model.activeSheet = .sendTab
+                            model.activeSheet = .sendTab()
                         } label: {
                             Label("Send Tab to Device", systemImage: "paperplane")
                         }

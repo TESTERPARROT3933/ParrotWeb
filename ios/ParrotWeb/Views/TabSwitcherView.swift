@@ -661,11 +661,38 @@ struct TabSwitcherView: View {
             }
             Divider()
             Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") { model.togglePin(tab) }
-            Button("Send Tab to Device") {
-                model.selectTab(tab)
-                dismiss()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                    model.activeSheet = .sendTab
+            if let tabURL = tab.url {
+                let devices = model.sendTabService.allDevices
+                if !devices.isEmpty {
+                    Menu {
+                        ForEach(devices) { device in
+                            Button {
+                                model.sendItemToDevice(url: tabURL, title: tab.title, device: device)
+                            } label: {
+                                Label(device.name, systemImage: device.sfSymbol)
+                            }
+                        }
+                        Divider()
+                        Button {
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                                model.presentSendTabSheet(url: tabURL, title: tab.title)
+                            }
+                        } label: {
+                            Label("All Devices & Pair...", systemImage: "wifi")
+                        }
+                    } label: {
+                        Label("Send Tab to Device", systemImage: "paperplane")
+                    }
+                } else {
+                    Button {
+                        dismiss()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            model.presentSendTabSheet(url: tabURL, title: tab.title)
+                        }
+                    } label: {
+                        Label("Send Tab to Device", systemImage: "paperplane")
+                    }
                 }
             }
             if !isCompact {

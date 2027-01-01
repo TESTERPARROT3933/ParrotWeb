@@ -2,54 +2,60 @@ import SwiftUI
 import UIKit
 import WebKit
 
-struct WebViewRepresentable: UIViewRepresentable {
+struct WebViewRepresentable: UIViewControllerRepresentable {
     let tab: BrowserTab
 
-    func makeUIView(context: Context) -> WebViewHostContainer {
-        let container = WebViewHostContainer()
-        container.attach(webView: tab.webView)
-        return container
+    func makeUIViewController(context: Context) -> WebViewHostViewController {
+        let controller = WebViewHostViewController()
+        controller.attach(webView: tab.webView)
+        return controller
     }
 
-    func updateUIView(_ uiView: WebViewHostContainer, context: Context) {
-        uiView.attach(webView: tab.webView)
+    func updateUIViewController(_ uiViewController: WebViewHostViewController, context: Context) {
+        uiViewController.attach(webView: tab.webView)
     }
 }
 
-final class WebViewHostContainer: UIView {
+/// Real UIViewController container hosting WKWebView so WebKit's WKFullScreenWindowController
+/// has a proper UIViewController presentation hierarchy for Desktop YouTube / HTML5 Element Fullscreen.
+final class WebViewHostViewController: UIViewController {
     private weak var currentWebView: WKWebView?
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .systemBackground
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
     }
 
     func attach(webView: WKWebView) {
-        // CRITICAL: Never reparent a WKWebView while WebKit is entering/in/exiting HTML5 Element Fullscreen
-        // (e.g. Desktop YouTube fullscreen), otherwise ripping it from WebKit's fullscreen controller blanks the video!
+        // CRITICAL: Never reparent, detach, or mutate constraints while WebKit is entering/in/exiting
+        // HTML5 Element Fullscreen (e.g. Desktop YouTube fullscreen), otherwise WebKit blanks the video.
         if webView.fullscreenState != .notInFullscreen {
             currentWebView = webView
             return
         }
-        if currentWebView === webView && webView.superview === self {
+        if let active = currentWebView, active.fullscreenState != .notInFullscreen {
             return
         }
-        for subview in subviews where subview !== webView {
+
+        loadViewIfNeeded()
+        if currentWebView === webView && webView.superview === view {
+            return
+        }
+        for subview in view.subviews where subview !== webView {
+            if let existingWebView = subview as? WKWebView, existingWebView.fullscreenState != .notInFullscreen {
+                continue
+            }
             subview.removeFromSuperview()
         }
-        if webView.superview !== self {
+        if webView.superview !== view {
             webView.removeFromSuperview()
             webView.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(webView)
+            view.addSubview(webView)
             NSLayoutConstraint.activate([
-                webView.leadingAnchor.constraint(equalTo: leadingAnchor),
-                webView.trailingAnchor.constraint(equalTo: trailingAnchor),
-                webView.topAnchor.constraint(equalTo: topAnchor),
-                webView.bottomAnchor.constraint(equalTo: bottomAnchor)
+                webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                webView.topAnchor.constraint(equalTo: view.topAnchor),
+                webView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
             ])
         }
         currentWebView = webView
@@ -70,7 +76,7 @@ struct WebPaneView: View {
             } else {
                 WebViewRepresentable(tab: tab)
                     .id("web-\(tab.id.uuidString)")
-                    .ignoresSafeArea(.container, edges: model.isFullscreenChromeHidden ? [.top, .bottom] : [.bottom])
+                    .ignoresSafeArea(.container, edges: (model.isFullscreenChromeHidden && !tab.isInWebFullscreen) ? [.top, .bottom] : [.bottom])
 
                 if let loadError = tab.loadError {
                     WebErrorPageView(error: loadError, tab: tab, model: model, settings: settings)

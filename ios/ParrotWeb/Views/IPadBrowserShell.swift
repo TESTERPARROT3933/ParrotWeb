@@ -14,6 +14,7 @@ struct IPadBrowserShell: View {
 
     private var collapseProgress: CGFloat {
         guard let tab = model.activeTab, tab.url != nil, !isOmniboxFocused, !isEditingOmnibox else { return 0 }
+        if tab.isInWebFullscreen { return 0 }
         if model.isFullscreenChromeHidden { return 1 }
         guard settings.autoCollapseToolbarOnScroll else { return 0 }
         return tab.chromeCollapseProgress
@@ -88,7 +89,7 @@ struct IPadBrowserShell: View {
             }
         }
         .background(chromeBg.ignoresSafeArea())
-        .animation(settings.reducedMotion ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)
+        .animation((settings.reducedMotion || (model.activeTab?.isInWebFullscreen ?? false)) ? nil : .interactiveSpring(response: 0.24, dampingFraction: 0.9), value: progress)
         .onChange(of: model.shouldFocusOmnibox) { _, shouldFocus in
             if shouldFocus {
                 model.isFullscreenChromeHidden = false
@@ -443,7 +444,7 @@ struct IPadBrowserShell: View {
                     .foregroundStyle((model.activeTab?.forceDarkEnabled ?? false) ? modeTint : .primary)
             }
         case .sendTab:
-            Button { model.activeSheet = .sendTab } label: {
+            Button { model.activeSheet = .sendTab() } label: {
                 Image(systemName: action.sfSymbol)
             }
         case .downloads:
@@ -596,11 +597,8 @@ struct IPadBrowserShell: View {
                                 Label(tab.isPinned ? "Unpin Tab" : "Pin Tab", systemImage: tab.isPinned ? "pin.slash" : "pin")
                             }
 
-                            Button {
-                                model.selectTab(tab)
-                                model.activeSheet = .sendTab
-                            } label: {
-                                Label("Send Tab to Device", systemImage: "paperplane")
+                            if let tabURL = tab.url {
+                                sendTabContextMenuItem(url: tabURL, title: tab.title)
                             }
 
                             Button("Close Tab", role: .destructive) {
@@ -728,6 +726,9 @@ struct IPadBrowserShell: View {
                                 .buttonStyle(.plain)
                                 .contextMenu {
                                     Button("Unpin Tab") { model.togglePin(tab) }
+                                    if let tabURL = tab.url {
+                                        sendTabContextMenuItem(url: tabURL, title: tab.title)
+                                    }
                                     Button("Close Tab", role: .destructive) { model.closeTab(tab) }
                                 }
                             }
@@ -817,15 +818,44 @@ struct IPadBrowserShell: View {
         }
         .contextMenu {
             Button(tab.isPinned ? "Unpin Tab" : "Pin Tab") { model.togglePin(tab) }
-            Button("Send Tab to Device") {
-                model.selectTab(tab)
-                model.activeSheet = .sendTab
+            if let tabURL = tab.url {
+                sendTabContextMenuItem(url: tabURL, title: tab.title)
             }
             Button("Open in Split View") {
                 model.splitSecondaryTabID = tab.id
                 model.isSplitViewActive = true
             }
             Button("Close Tab", role: .destructive) { model.closeTab(tab) }
+        }
+    }
+
+    @ViewBuilder
+    private func sendTabContextMenuItem(url: URL, title: String) -> some View {
+        let devices = model.sendTabService.allDevices
+        if !devices.isEmpty {
+            Menu {
+                ForEach(devices) { device in
+                    Button {
+                        model.sendItemToDevice(url: url, title: title, device: device)
+                    } label: {
+                        Label(device.name, systemImage: device.sfSymbol)
+                    }
+                }
+                Divider()
+                Button {
+                    model.presentSendTabSheet(url: url, title: title)
+                } label: {
+                    Label("All Devices & Pair...", systemImage: "wifi")
+                }
+            } label: {
+                Label("Send Tab to Device", systemImage: "paperplane")
+            }
+        } else {
+            Button {
+                model.presentSendTabSheet(url: url, title: title)
+            } label: {
+                Label("Send Tab to Device", systemImage: "paperplane")
+            }
         }
     }
 

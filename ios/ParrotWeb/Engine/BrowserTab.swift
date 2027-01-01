@@ -25,6 +25,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     @Published var isChromeCollapsed: Bool = false
     @Published var chromeCollapseProgress: CGFloat = 0
     @Published var isInWebFullscreen: Bool = false
+    @Published var needsReloadAfterTermination: Bool = false
+    private var isExplicitlyNavigatingHome: Bool = false
     @Published var zoomLevel: Double
     @Published var contentMode: SiteContentMode
     @Published var readerModeEnabled: Bool = false
@@ -57,6 +59,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     var onPermissionPrompt: ((PermissionPromptRequest) -> Void)?
     var onAttachDownload: ((WKDownload, URL?) -> Void)?
     var onRequestSettings: (() -> BrowserSettings)?
+    var onWebContentProcessDidTerminate: ((BrowserTab) -> Void)?
 
     init(
         id: UUID = UUID(),
@@ -134,14 +137,32 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 Task { @MainActor in
                     guard let self else { return }
                     let next = view.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                    self.title = next.isEmpty ? (URLResolver.displayHost(for: view.url).isEmpty ? "New Tab" : URLResolver.displayHost(for: view.url)) : next
+                    if !next.isEmpty {
+                        self.title = next
+                    } else if self.url == nil {
+                        self.title = "New Tab"
+                    } else if let viewURL = view.url {
+                        let host = URLResolver.displayHost(for: viewURL)
+                        if !host.isEmpty && self.title == "New Tab" {
+                            self.title = host
+                        }
+                    }
+                    // When iOS terminates an idle background WebContent process, view.url and view.title
+                    // briefly become nil/empty — preserve existing title so background tabs never reset to "New Tab".
                 }
             },
             webView.observe(\.url, options: [.new]) { [weak self] view, _ in
                 Task { @MainActor in
                     guard let self else { return }
-                    self.url = view.url
-                    self.isSecure = view.url?.scheme?.lowercased() == "https"
+                    if let nextURL = view.url {
+                        self.isExplicitlyNavigatingHome = false
+                        self.url = nextURL
+                        self.isSecure = nextURL.scheme?.lowercased() == "https"
+                    } else if self.isExplicitlyNavigatingHome {
+                        self.url = nil
+                        self.isSecure = true
+                    }
+                    // CRITICAL: Never overwrite a non-nil `self.url` with `nil` on WebContent process termination.
                 }
             },
             webView.observe(\.isLoading, options: [.new]) { [weak self] view, _ in
@@ -193,6 +214,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     func load(url: URL) {
+        self.isExplicitlyNavigatingHome = false
+        self.needsReloadAfterTermination = false
         self.url = url
         self.loadError = nil
         self.isTranslated = false
@@ -208,6 +231,36 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             request.setValue("1", forHTTPHeaderField: "Sec-GPC")
         }
         webView.load(request)
+    }
+
+    func navigateHome() {
+        self.isExplicitlyNavigatingHome = true
+        self.needsReloadAfterTermination = false
+        self.url = nil
+        self.title = "New Tab"
+        self.loadError = nil
+        self.isLoading = false
+        self.isSecure = true
+    }
+
+    /// Preserves `url` and `title` when iPadOS/iOS terminates an idle WebContent process,
+    /// marking the tab to reload automatically when activated (or immediately if already active).
+    func handleWebContentProcessTermination() {
+        self.isLoading = false
+        self.refreshControl?.endRefreshing()
+        guard self.url != nil else { return }
+        self.needsReloadAfterTermination = true
+        self.onWebContentProcessDidTerminate?(self)
+    }
+
+    func reloadIfNeededAfterTermination() {
+        guard needsReloadAfterTermination, let targetURL = url else { return }
+        needsReloadAfterTermination = false
+        if webView.url != nil {
+            webView.reload()
+        } else {
+            load(url: targetURL)
+        }
     }
 
     func loadOverHTTPAllowingInsecure(_ url: URL) {
@@ -790,6 +843,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         Task { @MainActor in
             guard webView === self.webView else { return }
             self.loadError = nil
+            self.needsReloadAfterTermination = false
             self.refreshControl?.endRefreshing()
             self.inspectServerTrust()
             let host = webView.url?.host
@@ -834,6 +888,13 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             if !WebLoadError.shouldIgnore(error) {
                 self.loadError = WebLoadError.classify(error, failingURL: self.url ?? webView.url)
             }
+        }
+    }
+
+    nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        Task { @MainActor in
+            guard webView === self.webView else { return }
+            self.handleWebContentProcessTermination()
         }
     }
 
@@ -994,12 +1055,16 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                 var actions: [UIAction] = []
 
                 if let imageURL {
+                    let imageLabel = imageURL.lastPathComponent.isEmpty ? (imageURL.host ?? "Image") : imageURL.lastPathComponent
                     actions.append(contentsOf: [
                         UIAction(title: "Open Image in New Tab", image: UIImage(systemName: "photo.on.rectangle")) { _ in
                             Task { @MainActor in self?.onContextAction?(.openInNewTab(imageURL)) }
                         },
                         UIAction(title: "Save Image to Photos", image: UIImage(systemName: "square.and.arrow.down")) { _ in
                             Task { @MainActor in self?.onContextAction?(.saveImage(imageURL)) }
+                        },
+                        UIAction(title: "Send Image to Device", image: UIImage(systemName: "paperplane")) { _ in
+                            Task { @MainActor in self?.onContextAction?(.sendToDevice(imageURL, imageLabel)) }
                         },
                         UIAction(title: "Copy Image Address", image: UIImage(systemName: "doc.on.doc")) { _ in
                             Task { @MainActor in self?.onContextAction?(.copyLink(imageURL)) }
@@ -1027,6 +1092,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
                     }
 
                     actions.append(contentsOf: [
+                        UIAction(title: "Send Link to Device", image: UIImage(systemName: "paperplane")) { _ in
+                            Task { @MainActor in self?.onContextAction?(.sendToDevice(linkURL, linkURL.host ?? "Link")) }
+                        },
                         UIAction(title: "Copy Link", image: UIImage(systemName: "link")) { _ in
                             Task { @MainActor in self?.onContextAction?(.copyLink(linkURL)) }
                         },
