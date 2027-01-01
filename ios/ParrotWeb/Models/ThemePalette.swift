@@ -76,6 +76,20 @@ struct ThemePalette {
         return base.opacity(clamped)
     }
 
+    static func statusBarBackdropColor(for mode: BrowsingMode, accent: Color, colorScheme: ColorScheme, intensity: Double) -> Color {
+        let base = modeTint(for: mode, accent: accent)
+        let tintAmt = max(0.05, min(0.22, intensity * 0.65))
+        switch mode {
+        case .normal:
+            let surface = colorScheme == .dark ? Color(hex: "#12161E").opacity(0.32) : Color.white.opacity(0.36)
+            return tintAmt > 0.05 ? base.opacity(tintAmt) : surface
+        case .incognito:
+            return Color(hex: "#1C1430").opacity(0.44)
+        case .parrotMax:
+            return Color(hex: "#0D241C").opacity(0.44)
+        }
+    }
+
     static func omniboxBackground(for mode: BrowsingMode, colorScheme: ColorScheme) -> Color {
         switch mode {
         case .normal:
@@ -148,11 +162,23 @@ struct LiquidGlassSurfaceModifier: ViewModifier {
                     shape.fill(
                         LinearGradient(
                             colors: [
-                                tint.opacity(min(0.52, tintOpacity * 1.65)),
-                                tint.opacity(min(0.38, tintOpacity * 0.95))
+                                tint.opacity(min(0.40, tintOpacity * 1.35)),
+                                tint.opacity(min(0.22, tintOpacity * 0.65))
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
+                        )
+                    )
+                    // Subtle inner specular top highlight for Firefox-style Liquid Glass depth
+                    shape.fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.28),
+                                Color.white.opacity(0.06),
+                                Color.clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .center
                         )
                     )
                 }
@@ -161,19 +187,19 @@ struct LiquidGlassSurfaceModifier: ViewModifier {
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(0.48),
-                            tint.opacity(min(0.45, tintOpacity * 1.4)),
-                            Color.white.opacity(0.08),
-                            Color.white.opacity(0.28)
+                            Color.white.opacity(0.42),
+                            tint.opacity(min(0.36, tintOpacity * 1.15)),
+                            Color.white.opacity(0.10),
+                            Color.white.opacity(0.22)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.95
+                    lineWidth: 0.5
                 )
             }
-            .shadow(color: tint.opacity(min(0.22, tintOpacity * 0.65)), radius: 10, x: 0, y: 3)
-            .shadow(color: Color.black.opacity(0.12), radius: 12, x: 0, y: 4)
+            .shadow(color: tint.opacity(min(0.18, tintOpacity * 0.55)), radius: 8, x: 0, y: 2)
+            .shadow(color: Color.black.opacity(0.13), radius: 14, x: 0, y: 5)
     }
 }
 
@@ -206,11 +232,23 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
                     Capsule().fill(
                         LinearGradient(
                             colors: [
-                                tint.opacity(min(0.52, tintOpacity * 1.7)),
-                                tint.opacity(min(0.36, tintOpacity * 0.9))
+                                tint.opacity(min(0.40, tintOpacity * 1.35)),
+                                tint.opacity(min(0.22, tintOpacity * 0.65))
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
+                        )
+                    )
+                    // Subtle inner specular top highlight for Firefox-style Liquid Glass sheen
+                    Capsule().fill(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(0.28),
+                                Color.white.opacity(0.06),
+                                Color.clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .center
                         )
                     )
                 }
@@ -219,19 +257,19 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
                 Capsule().strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color.white.opacity(0.52),
-                            tint.opacity(min(0.48, tintOpacity * 1.5)),
-                            Color.white.opacity(0.08),
-                            Color.white.opacity(0.30)
+                            Color.white.opacity(0.44),
+                            tint.opacity(min(0.38, tintOpacity * 1.2)),
+                            Color.white.opacity(0.10),
+                            Color.white.opacity(0.24)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.95
+                    lineWidth: 0.5
                 )
             }
-            .shadow(color: tint.opacity(min(0.22, tintOpacity * 0.65)), radius: 8, x: 0, y: 2)
-            .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 3)
+            .shadow(color: tint.opacity(min(0.18, tintOpacity * 0.55)), radius: 8, x: 0, y: 2)
+            .shadow(color: Color.black.opacity(0.14), radius: 14, x: 0, y: 5)
     }
 }
 
@@ -261,20 +299,60 @@ struct LiquidGlassCircleModifier: ViewModifier {
             .background {
                 ZStack {
                     Circle().fill(.ultraThinMaterial)
-                    Circle().fill(tint.opacity(min(0.48, tintOpacity * 1.45)))
+                    Circle().fill(tint.opacity(min(0.38, tintOpacity * 1.25)))
+                    Circle().fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.28), Color.clear],
+                            startPoint: .top,
+                            endPoint: .center
+                        )
+                    )
                 }
             }
             .overlay {
                 Circle().strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.46), tint.opacity(min(0.42, tintOpacity * 1.3))],
+                        colors: [Color.white.opacity(0.42), tint.opacity(min(0.34, tintOpacity * 1.1))],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.95
+                    lineWidth: 0.5
                 )
             }
-            .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 2)
+            .shadow(color: Color.black.opacity(0.13), radius: 10, x: 0, y: 3)
+    }
+}
+
+/// Lightweight frosted glass backdrop strictly confined behind the system status bar safe area.
+/// Ensures status bar clock/battery icons remain crisp without clipping webpage content underneath.
+struct StatusBarGlassBackdrop: View {
+    var mode: BrowsingMode
+    var accent: Color
+    var colorScheme: ColorScheme
+    var intensity: Double
+    var height: CGFloat
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
+                Rectangle().fill(.ultraThinMaterial)
+                Rectangle().fill(
+                    ThemePalette.statusBarBackdropColor(
+                        for: mode,
+                        accent: accent,
+                        colorScheme: colorScheme,
+                        intensity: intensity
+                    )
+                )
+                Rectangle()
+                    .fill(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.06))
+                    .frame(height: 0.5)
+            }
+            .frame(height: max(0, height))
+            Spacer(minLength: 0)
+        }
+        .ignoresSafeArea(.container, edges: .top)
+        .allowsHitTesting(false)
     }
 }
 

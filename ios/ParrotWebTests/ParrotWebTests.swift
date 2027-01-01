@@ -733,5 +733,44 @@ final class ParrotWebTests: XCTestCase {
 
         let glassTint = ThemePalette.liquidGlassBarTint(for: .normal, accent: AccentPreset.green.color, intensity: settings.glassIntensity)
         XCTAssertNotEqual(glassTint.toHexString(), "#000000")
+
+        let statusTintDark = ThemePalette.statusBarBackdropColor(for: .normal, accent: AccentPreset.green.color, colorScheme: .dark, intensity: settings.glassIntensity)
+        let statusTintLight = ThemePalette.statusBarBackdropColor(for: .normal, accent: AccentPreset.blue.color, colorScheme: .light, intensity: settings.glassIntensity)
+        XCTAssertNotEqual(statusTintDark, Color.black)
+        XCTAssertNotEqual(statusTintLight, Color.black)
+    }
+
+    @MainActor
+    func testChromeCollapseResetsOnTabSwitchAndNavigation() {
+        let suite = "test.chromereset.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("pw-chromereset-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let model = BrowserModel(
+            settings: BrowserSettings(defaults: defaults),
+            persistence: PersistenceStore(baseDirectory: tempDir)
+        )
+        let tabA = model.createTab(mode: .normal, url: URL(string: "https://example.com/a"), select: true)
+        let tabB = model.createTab(mode: .normal, url: URL(string: "https://google.com"), select: false)
+
+        tabB.chromeCollapseProgress = 1.0
+        tabB.isChromeCollapsed = true
+        model.isFullscreenChromeHidden = true
+
+        // Switching to tabB must always restore expanded floating chrome cleanly
+        model.selectTab(tabB)
+        XCTAssertEqual(model.activeTabID, tabB.id)
+        XCTAssertFalse(model.isFullscreenChromeHidden)
+        XCTAssertEqual(tabB.chromeCollapseProgress, 0)
+        XCTAssertFalse(tabB.isChromeCollapsed)
+
+        // Navigating to a new URL must also reset collapse state
+        tabA.chromeCollapseProgress = 0.8
+        tabA.isChromeCollapsed = true
+        tabA.load(url: URL(string: "https://example.com/next")!)
+        XCTAssertEqual(tabA.chromeCollapseProgress, 0)
+        XCTAssertFalse(tabA.isChromeCollapsed)
     }
 }

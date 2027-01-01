@@ -223,6 +223,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         self.isTranslated = false
         self.translatedLanguageCode = nil
         self.readerModeEnabled = false
+        self.isUserActivelyDragging = false
+        self.lastScrollY = 0
         self.isChromeCollapsed = false
         self.chromeCollapseProgress = 0
         self.blockedCount = 0
@@ -243,6 +245,10 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         self.loadError = nil
         self.isLoading = false
         self.isSecure = true
+        self.isUserActivelyDragging = false
+        self.lastScrollY = 0
+        self.isChromeCollapsed = false
+        self.chromeCollapseProgress = 0
     }
 
     /// Preserves `url` and `title` when iPadOS/iOS terminates an idle WebContent process,
@@ -271,6 +277,7 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     func expandChrome() {
+        isUserActivelyDragging = false
         isChromeCollapsed = false
         chromeCollapseProgress = 0
     }
@@ -301,7 +308,8 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
     }
 
     private func snapChromeCollapse(offsetY: CGFloat, topInset: CGFloat = 0) {
-        if offsetY + topInset <= 10 {
+        let atTop = (topInset > 0) ? (offsetY + topInset <= 12) : (offsetY <= 12)
+        if atTop {
             chromeCollapseProgress = 0
             isChromeCollapsed = false
             return
@@ -326,14 +334,15 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             let delta = offsetY - self.lastScrollY
             defer { self.lastScrollY = offsetY }
 
-            guard self.url != nil, contentHeight + topInset + bottomInset > frameHeight + 60 else {
+            let atTop = (topInset > 0) ? (relOffsetY <= 12) : (offsetY <= 12)
+            if atTop {
                 if self.chromeCollapseProgress != 0 || self.isChromeCollapsed {
                     self.chromeCollapseProgress = 0
                     self.isChromeCollapsed = false
                 }
                 return
             }
-            if relOffsetY <= 8 {
+            guard self.url != nil, contentHeight + topInset + bottomInset > frameHeight + 60 else {
                 if self.chromeCollapseProgress != 0 || self.isChromeCollapsed {
                     self.chromeCollapseProgress = 0
                     self.isChromeCollapsed = false
@@ -838,7 +847,9 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
         Task { @MainActor in
             guard webView === self.webView else { return }
             self.loadError = nil
-            // Auto-expand toolbars when navigating to a new page (e.g. tapping a link like "More")
+            // Auto-expand floating toolbars when navigating to a new page so pages never open stuck collapsed
+            self.isUserActivelyDragging = false
+            self.lastScrollY = webView.scrollView.contentOffset.y
             self.chromeCollapseProgress = 0
             self.isChromeCollapsed = false
         }
@@ -851,6 +862,14 @@ final class BrowserTab: NSObject, ObservableObject, Identifiable, WKNavigationDe
             self.needsReloadAfterTermination = false
             self.refreshControl?.endRefreshing()
             self.inspectServerTrust()
+            let sv = webView.scrollView
+            let topInset = sv.adjustedContentInset.top
+            let atTop = (topInset > 0) ? (sv.contentOffset.y + topInset <= 24) : (sv.contentOffset.y <= 24)
+            if atTop {
+                self.isUserActivelyDragging = false
+                self.chromeCollapseProgress = 0
+                self.isChromeCollapsed = false
+            }
             let host = webView.url?.host
             if let settings = self.onRequestSettings?() {
                 webView.allowsBackForwardNavigationGestures = settings.edgeSwipeNavigationEnabled

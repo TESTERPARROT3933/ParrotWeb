@@ -31,56 +31,45 @@ struct IPhoneBrowserShell: View {
         let glassTintOpacity = max(0.10, settings.glassIntensity)
         let fullBarOpacity = Double(max(0, 1 - progress * 1.5))
         let compactBarOpacity = Double(max(0, (progress - 0.35) / 0.65))
-        let isWebPage = (model.activeTab?.url != nil)
+        let isTopBar = (settings.compactBarPosition == .top)
         let isInWebFS = (model.activeTab?.isInWebFullscreen ?? false)
 
         GeometryReader { geo in
-            let topSafeInset = max(20, geo.safeAreaInsets.top)
-            ZStack(alignment: settings.compactBarPosition == .top ? .top : .bottom) {
+            let topSafeInset = geo.safeAreaInsets.top
+            ZStack(alignment: isTopBar ? .top : .bottom) {
+                // Clean frosted status-bar backdrop strictly behind safeAreaInsets.top (never clips page content)
+                if !isInWebFS {
+                    StatusBarGlassBackdrop(
+                        mode: mode,
+                        accent: settings.accentColor,
+                        colorScheme: colorScheme,
+                        intensity: glassTintOpacity,
+                        height: topSafeInset
+                    )
+                }
+
                 if let tab = model.activeTab {
                     WebPaneView(tab: tab, model: model, settings: settings, isPrimary: true)
-                        .ignoresSafeArea(.container, edges: (isWebPage && !isInWebFS) ? [.top, .bottom] : [])
-                        .safeAreaInset(edge: settings.compactBarPosition == .top ? .top : .bottom, spacing: 0) {
+                        .ignoresSafeArea(.container, edges: isInWebFS ? [.top, .bottom] : [.bottom])
+                        .safeAreaInset(edge: isTopBar ? .top : .bottom, spacing: 0) {
                             if !isInWebFS {
                                 compactChrome(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
                                     .opacity(fullBarOpacity)
                                     .allowsHitTesting(progress < 0.5)
-                                    .frame(height: max(0, 96 * (1 - progress)))
+                                    .frame(height: max(0, 108 * (1 - progress)))
                                     .clipped()
-                                    .background {
-                                        LiquidGlassBarBackground(
-                                            tint: modeTint,
-                                            tintOpacity: progress >= 0.85 ? max(0.08, glassTintOpacity * 0.8) : glassTintOpacity,
-                                            edge: settings.compactBarPosition == .top ? .top : .bottom
-                                        )
-                                    }
+                                    .background(Color.clear)
                             }
                         }
                 }
 
-                // Keep a soft theme-tinted Liquid Glass status bar strip on top when using bottom bar mode OR when top bar is collapsed
-                if isWebPage && !isInWebFS && (settings.compactBarPosition == .bottom || progress > 0.2) {
-                    VStack(spacing: 0) {
-                        LiquidGlassBarBackground(
-                            tint: modeTint,
-                            tintOpacity: max(0.10, glassTintOpacity * (settings.compactBarPosition == .bottom ? 0.75 : 1.05)),
-                            edge: .top
-                        )
-                        .frame(height: topSafeInset)
-                        Spacer(minLength: 0)
-                    }
-                    .ignoresSafeArea(.container, edges: .top)
-                    .opacity(settings.compactBarPosition == .bottom ? 1.0 : Double(min(1, (progress - 0.2) / 0.55)))
-                    .allowsHitTesting(false)
-                }
-
-                // Floating theme-tinted Liquid Glass domain pill when collapsed
+                // Floating theme-tinted Liquid Glass domain pill positioned strictly outside status bar / home indicator
                 if let tab = model.activeTab, !isInWebFS, progress > 0.3 {
                     LiquidGlassGroup {
                         collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
                     }
-                    .padding(.top, settings.compactBarPosition == .top ? 4 : 0)
-                    .padding(.bottom, settings.compactBarPosition == .bottom ? 8 : 0)
+                    .padding(.top, isTopBar ? 6 : 0)
+                    .padding(.bottom, isTopBar ? 0 : 8)
                     .opacity(compactBarOpacity)
                     .scaleEffect(CGFloat(0.94 + (0.06 * compactBarOpacity)))
                     .allowsHitTesting(progress >= 0.5)
@@ -328,8 +317,8 @@ struct IPhoneBrowserShell: View {
                     }
             )
 
-            // Compact action bar
-            HStack {
+            // Compact floating Liquid Glass action capsule
+            HStack(spacing: 6) {
                 Button { model.activeTab?.goBack() } label: {
                     Image(systemName: ThemePalette.backSymbol(isRTL: settings.isRTL))
                         .frame(maxWidth: .infinity)
@@ -365,10 +354,10 @@ struct IPhoneBrowserShell: View {
                     model.openTabSwitcher()
                 } label: {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 5)
-                            .strokeBorder(Color.primary, lineWidth: 1.5)
-                            .frame(width: 22, height: 22)
-                        Text("\(model.tabs.count)")
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.85), lineWidth: 1.5)
+                            .frame(width: 21, height: 21)
+                        Text("\(min(99, model.tabs.count))")
                             .font(.caption2.weight(.bold))
                     }
                     .frame(maxWidth: .infinity)
@@ -383,9 +372,16 @@ struct IPhoneBrowserShell: View {
             }
             .buttonStyle(.plain)
             .font(.body)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .liquidGlassCapsule(
+                tint: modeTint,
+                tintOpacity: max(0.08, settings.glassIntensity * 0.72),
+                interactive: true
+            )
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
         }
     }
 }

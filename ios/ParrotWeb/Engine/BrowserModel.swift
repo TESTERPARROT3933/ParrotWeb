@@ -494,6 +494,8 @@ final class BrowserModel: ObservableObject {
         if tab.workspaceID != activeWorkspaceID {
             activeWorkspaceID = tab.workspaceID
         }
+        isFullscreenChromeHidden = false
+        tab.expandChrome()
         tab.reloadIfNeededAfterTermination()
         syncOmniboxFromActiveTab()
         saveSession()
