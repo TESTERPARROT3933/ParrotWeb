@@ -8,6 +8,7 @@ struct SendTabSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var sendingDeviceID: String?
+    @State private var editableDeviceName: String = ""
     @State private var manualHost: String = ""
     @State private var manualPort: String = "45892"
     @State private var manualName: String = "My PC"
@@ -49,6 +50,25 @@ struct SendTabSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("This Device Name") {
+                    HStack(spacing: 10) {
+                        Image(systemName: service.devicePlatform == "iPadOS" ? "ipad" : "iphone")
+                            .foregroundStyle(.tint)
+                        TextField("Device display name", text: $editableDeviceName)
+                            .submitLabel(.done)
+                            .onSubmit { saveDeviceName() }
+                        Button("Save") {
+                            saveDeviceName()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(editableDeviceName.trimmingCharacters(in: .whitespacesAndNewlines) == service.deviceName)
+                    }
+                    Text("Shown to nearby PC, iPhone, iPad, and Android devices on the same Wi-Fi.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 if let url = effectiveURL {
                     Section(isCustomTarget ? "Item to Send" : "Current Tab") {
                         HStack(spacing: 10) {
@@ -165,7 +185,16 @@ struct SendTabSheet: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .onAppear {
+                editableDeviceName = service.deviceName
+            }
         }
+    }
+
+    private func saveDeviceName() {
+        service.updateDeviceName(editableDeviceName)
+        editableDeviceName = service.deviceName
+        model.showToast("Device name updated to \(service.deviceName)")
     }
 
     private func sendTargetItem(to device: DiscoveredDevice) {

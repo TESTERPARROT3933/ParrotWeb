@@ -797,4 +797,27 @@ final class ParrotWebTests: XCTestCase {
         XCTAssertNil(BrowserTab.parseCSSColor("transparent"))
         XCTAssertNil(BrowserTab.parseCSSColor("not-a-color"))
     }
+
+    @MainActor
+    func testSendTabEditableDeviceNameAndLivePeerRename() {
+        let suite = "test.sendtabname.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let service = SendTabService(defaults: defaults)
+        service.updateDeviceName("  KoMix iPad Pro  ")
+        XCTAssertEqual(service.deviceName, "KoMix iPad Pro")
+        XCTAssertEqual(defaults.string(forKey: SendTabService.deviceNameDefaultsKey), "KoMix iPad Pro")
+
+        // Verify persistence across fresh SendTabService instances
+        let reloaded = SendTabService(defaults: defaults)
+        XCTAssertEqual(reloaded.deviceName, "KoMix iPad Pro")
+
+        // Verify live peer rename updates cached manual device for matching host:port
+        service.addManualDevice(host: "192.168.1.77", port: 45892, name: "Old PC", token: "tok1")
+        XCTAssertEqual(service.manualDevices.first?.name, "Old PC")
+        service.updatePeerName(host: "192.168.1.77", port: 45892, name: "Gaming PC", platform: "Windows", token: "tok2")
+        XCTAssertEqual(service.manualDevices.first?.name, "Gaming PC")
+        XCTAssertEqual(service.manualDevices.first?.token, "tok2")
+    }
 }

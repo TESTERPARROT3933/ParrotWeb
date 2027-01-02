@@ -14,7 +14,7 @@ struct DiscoveredDevice: Identifiable, Codable, Equatable, Hashable {
     var sfSymbol: String {
         let lower = platform.lowercased()
         if lower.contains("ipad") { return "ipad" }
-        if lower.contains("iphone") || lower.contains("ios") { return "iphone" }
+        if lower.contains("iphone") || lower.contains("ios") || lower.contains("android") { return "iphone" }
         if lower.contains("mac") { return "laptopcomputer" }
         return "desktopcomputer"
     }
@@ -25,6 +25,7 @@ struct SendTabPayload: Codable, Equatable {
     var title: String
     var senderName: String
     var senderPlatform: String
+    var senderDeviceId: String?
     var senderPort: Int?
     var senderToken: String?
     var token: String?
@@ -116,17 +117,20 @@ final class SendTabService: ObservableObject {
     static let bonjourServiceType = "_parrotweb-tab._tcp"
     static let discoveryUDPPort: UInt16 = 45891
     static let defaultHTTPPort: UInt16 = 45892
+    static let deviceNameDefaultsKey = "pw.sendtab.deviceName"
 
     @Published private(set) var discoveredDevices: [DiscoveredDevice] = []
     @Published var manualDevices: [DiscoveredDevice] = []
     @Published var incomingTab: IncomingTabEvent?
     @Published private(set) var listeningPort: UInt16 = 0
     @Published private(set) var isRunning: Bool = false
+    @Published private(set) var deviceName: String
 
     let deviceId: String
-    let deviceName: String
+    let defaultDeviceName: String
     let devicePlatform: String
     let pairingToken: String
+    private let defaults: UserDefaults
 
     private var httpListener: NWListener?
     private var udpListener: NWListener?
@@ -134,14 +138,42 @@ final class SendTabService: ObservableObject {
     private var beaconTimer: Timer?
     private var pollTimer: Timer?
     private let queue = DispatchQueue(label: "com.parrotweb.sendtab.network", qos: .utility)
+    private nonisolated(unsafe) var cachedHealthData: Data = Data("{\"ok\":true}".utf8)
     private nonisolated(unsafe) var cachedTabsSnapshotData: Data = Data("{\"ok\":true,\"tabs\":[]}".utf8)
     private nonisolated(unsafe) var cachedDeviceExportData: Data = Data("{\"ok\":true,\"openTabs\":[],\"history\":[]}".utf8)
     private let cacheLock = NSLock()
+
+    static func sanitizeDeviceName(_ raw: String, fallback: String) -> String {
+        let cleaned = raw
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\t", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let limited = String(cleaned.prefix(64))
+        if !limited.isEmpty { return limited }
+        let fb = fallback.trimmingCharacters(in: .whitespacesAndNewlines)
+        return fb.isEmpty ? "ParrotWeb Device" : String(fb.prefix(64))
+    }
 
     func updateExportSnapshots(tabsData: Data?, deviceExportData: Data?) {
         cacheLock.lock()
         if let tabsData { cachedTabsSnapshotData = tabsData }
         if let deviceExportData { cachedDeviceExportData = deviceExportData }
+        cacheLock.unlock()
+    }
+
+    private func refreshCachedHealthData() {
+        let healthPayload: [String: Any] = [
+            "ok": true,
+            "deviceId": deviceId,
+            "name": deviceName,
+            "platform": devicePlatform,
+            "port": Int(listeningPort > 0 ? listeningPort : Self.defaultHTTPPort),
+            "token": pairingToken
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: healthPayload)) ?? Data("{\"ok\":true}".utf8)
+        cacheLock.lock()
+        cachedHealthData = data
         cacheLock.unlock()
     }
 
@@ -152,8 +184,8 @@ final class SendTabService: ObservableObject {
         return map.values.sorted { $0.lastSeen > $1.lastSeen }
     }
 
-    init() {
-        let defaults = UserDefaults.standard
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         if let savedId = defaults.string(forKey: "pw.sendtab.deviceId") {
             self.deviceId = savedId
         } else {
@@ -170,12 +202,87 @@ final class SendTabService: ObservableObject {
             self.pairingToken = newToken
         }
 
-        self.deviceName = UIDevice.current.name
+        let fallbackName = UIDevice.current.name
+        self.defaultDeviceName = fallbackName
+        let savedName = defaults.string(forKey: Self.deviceNameDefaultsKey) ?? ""
+        self.deviceName = Self.sanitizeDeviceName(savedName, fallback: fallbackName)
         self.devicePlatform = UIDevice.current.userInterfaceIdiom == .pad ? "iPadOS" : "iOS"
 
         if let data = defaults.data(forKey: "pw.sendtab.manualDevices"),
            let saved = try? JSONDecoder().decode([DiscoveredDevice].self, from: data) {
             self.manualDevices = saved
+        }
+        refreshCachedHealthData()
+    }
+
+    func updateDeviceName(_ name: String) {
+        let next = Self.sanitizeDeviceName(name, fallback: defaultDeviceName)
+        deviceName = next
+        defaults.set(next, forKey: Self.deviceNameDefaultsKey)
+        refreshCachedHealthData()
+        if isRunning {
+            httpListener?.service = NWListener.Service(
+                name: next,
+                type: Self.bonjourServiceType,
+                txtRecord: NWTXTRecord([
+                    "id": deviceId,
+                    "name": next,
+                    "platform": devicePlatform,
+                    "token": pairingToken
+                ])
+            )
+            broadcastBeacon()
+        }
+    }
+
+    func updatePeerName(
+        deviceId peerId: String? = nil,
+        host: String? = nil,
+        port: Int? = nil,
+        name: String,
+        platform: String? = nil,
+        token: String? = nil
+    ) {
+        let cleanName = Self.sanitizeDeviceName(name, fallback: "")
+        guard !cleanName.isEmpty else { return }
+        let cleanHost = host.map { Self.cleanHostString($0) }
+        var manualChanged = false
+
+        for idx in discoveredDevices.indices {
+            let dev = discoveredDevices[idx]
+            let sameId = (peerId != nil && !peerId!.isEmpty && dev.id == peerId!)
+            let sameAddr = (cleanHost != nil && !cleanHost!.isEmpty && dev.host == cleanHost! && (port == nil || port == 0 || dev.port == port!))
+            if sameId || sameAddr {
+                discoveredDevices[idx].name = cleanName
+                if let platform, !platform.isEmpty { discoveredDevices[idx].platform = platform }
+                if let token, !token.isEmpty { discoveredDevices[idx].token = token }
+                discoveredDevices[idx].lastSeen = Date()
+            }
+        }
+
+        for idx in manualDevices.indices {
+            let dev = manualDevices[idx]
+            let sameId = (peerId != nil && !peerId!.isEmpty && dev.id == peerId!)
+            let sameAddr = (cleanHost != nil && !cleanHost!.isEmpty && dev.host == cleanHost! && (port == nil || port == 0 || dev.port == port!))
+            if sameId || sameAddr {
+                if manualDevices[idx].name != cleanName {
+                    manualDevices[idx].name = cleanName
+                    manualChanged = true
+                }
+                if let platform, !platform.isEmpty, manualDevices[idx].platform != platform {
+                    manualDevices[idx].platform = platform
+                    manualChanged = true
+                }
+                if let token, !token.isEmpty, manualDevices[idx].token != token {
+                    manualDevices[idx].token = token
+                    manualChanged = true
+                }
+                manualDevices[idx].lastSeen = Date()
+            }
+        }
+
+        if manualChanged, let encoded = try? JSONEncoder().encode(manualDevices) {
+            defaults.set(encoded, forKey: "pw.sendtab.manualDevices")
         }
     }
 
@@ -230,6 +337,7 @@ final class SendTabService: ObservableObject {
         let bodyObj: [String: Any] = [
             "senderName": deviceName,
             "senderPlatform": devicePlatform,
+            "senderDeviceId": deviceId,
             "senderPort": Int(listeningPort),
             "senderToken": pairingToken,
             "token": device.token
@@ -262,6 +370,7 @@ final class SendTabService: ObservableObject {
             title: title.isEmpty ? (url.host ?? url.absoluteString) : title,
             senderName: deviceName,
             senderPlatform: devicePlatform,
+            senderDeviceId: deviceId,
             senderPort: listeningPort > 0 ? Int(listeningPort) : nil,
             senderToken: pairingToken,
             token: device.token.isEmpty ? nil : device.token
@@ -439,21 +548,14 @@ final class SendTabService: ObservableObject {
             return
         }
 
-        let healthPayload: [String: Any] = [
-            "ok": true,
-            "deviceId": deviceId,
-            "name": deviceName,
-            "platform": devicePlatform,
-            "port": Int(Self.defaultHTTPPort),
-            "token": pairingToken
-        ]
-        let healthData = (try? JSONSerialization.data(withJSONObject: healthPayload)) ?? Data("{\"ok\":true}".utf8)
+        refreshCachedHealthData()
 
         listener.service = NWListener.Service(
             name: deviceName,
             type: Self.bonjourServiceType,
             txtRecord: NWTXTRecord([
                 "id": deviceId,
+                "name": deviceName,
                 "platform": devicePlatform,
                 "token": pairingToken
             ])
@@ -462,11 +564,12 @@ final class SendTabService: ObservableObject {
             if case .ready = state, let port = listener.port?.rawValue {
                 Task { @MainActor in
                     self?.listeningPort = port
+                    self?.refreshCachedHealthData()
                 }
             }
         }
         listener.newConnectionHandler = { [weak self] connection in
-            self?.handleIncomingHTTPConnection(connection, healthData: healthData)
+            self?.handleIncomingHTTPConnection(connection)
         }
         listener.start(queue: queue)
         self.httpListener = listener
@@ -478,7 +581,7 @@ final class SendTabService: ObservableObject {
         })
     }
 
-    nonisolated private func handleIncomingHTTPConnection(_ connection: NWConnection, healthData: Data) {
+    nonisolated private func handleIncomingHTTPConnection(_ connection: NWConnection) {
         let q = self.queue
         connection.start(queue: q)
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, _, _ in
@@ -492,7 +595,15 @@ final class SendTabService: ObservableObject {
                 return
             }
 
+            var remoteHost: String?
+            if case .hostPort(let host, _) = connection.endpoint {
+                remoteHost = Self.cleanHostString("\(host)")
+            }
+
             if raw.hasPrefix("GET /health") {
+                self.cacheLock.lock()
+                let healthData = self.cachedHealthData
+                self.cacheLock.unlock()
                 let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nContent-Length: \(healthData.count)\r\nConnection: close\r\n\r\n"
                 var resp = Data(head.utf8)
                 resp.append(healthData)
@@ -513,6 +624,36 @@ final class SendTabService: ObservableObject {
                 return
             }
 
+            if raw.hasPrefix("POST /pair") {
+                self.cacheLock.lock()
+                let healthData = self.cachedHealthData
+                self.cacheLock.unlock()
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(healthData.count)\r\nConnection: close\r\n\r\n"
+                var resp = Data(head.utf8)
+                resp.append(healthData)
+                self.sendHTTPAndClose(connection, data: resp)
+                if let range = raw.range(of: "\r\n\r\n"),
+                   let bodyData = String(raw[range.upperBound...]).data(using: .utf8),
+                   let obj = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any],
+                   let senderName = obj["senderName"] as? String {
+                    let senderPort = obj["senderPort"] as? Int
+                    let senderPlatform = obj["senderPlatform"] as? String
+                    let senderToken = obj["senderToken"] as? String
+                    let senderId = obj["senderDeviceId"] as? String
+                    Task { @MainActor in
+                        self.updatePeerName(
+                            deviceId: senderId,
+                            host: remoteHost,
+                            port: senderPort,
+                            name: senderName,
+                            platform: senderPlatform,
+                            token: senderToken
+                        )
+                    }
+                }
+                return
+            }
+
             guard let payload = Self.parseIncomingHTTPRequest(data),
                   let url = URL(string: payload.url) else {
                 let bad = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -524,6 +665,14 @@ final class SendTabService: ObservableObject {
             self.sendHTTPAndClose(connection, data: Data(ok.utf8))
 
             Task { @MainActor in
+                self.updatePeerName(
+                    deviceId: payload.senderDeviceId,
+                    host: remoteHost,
+                    port: payload.senderPort,
+                    name: payload.senderName,
+                    platform: payload.senderPlatform,
+                    token: payload.senderToken
+                )
                 self.incomingTab = IncomingTabEvent(
                     url: url,
                     title: payload.title,
@@ -657,6 +806,7 @@ final class SendTabService: ObservableObject {
 
             let title = (first["title"] as? String) ?? urlStr
             let senderName = (first["senderName"] as? String) ?? device.name
+            updatePeerName(deviceId: device.id, host: device.host, port: device.port, name: senderName, platform: nil, token: nil)
             self.incomingTab = IncomingTabEvent(url: parsedURL, title: title, senderName: senderName)
             break
         }
@@ -704,13 +854,21 @@ final class SendTabService: ObservableObject {
 
     private func upsertDiscovered(_ device: DiscoveredDevice) {
         var list = discoveredDevices
-        if let idx = list.firstIndex(where: { $0.id == device.id }) {
+        if let idx = list.firstIndex(where: { $0.id == device.id || ($0.host == device.host && $0.port == device.port) }) {
             list[idx] = device
         } else {
             list.append(device)
         }
         let cutoff = Date().addingTimeInterval(-45)
         discoveredDevices = list.filter { $0.lastSeen > cutoff }
+        updatePeerName(
+            deviceId: device.id,
+            host: device.host,
+            port: device.port,
+            name: device.name,
+            platform: device.platform,
+            token: device.token
+        )
     }
 
     nonisolated private static func cleanHostString(_ raw: String) -> String {

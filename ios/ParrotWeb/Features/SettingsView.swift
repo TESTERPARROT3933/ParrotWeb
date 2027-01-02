@@ -142,8 +142,35 @@ struct SettingsView: View {
         }
     }
 
+    @State private var sendTabDeviceNameInput: String = ""
+
     private var pcSyncSection: some View {
-        Section("ParrotWeb PC Sync") {
+        Section("ParrotWeb PC Sync & Send Tab") {
+            HStack(spacing: 10) {
+                Image(systemName: model.sendTabService.devicePlatform == "iPadOS" ? "ipad" : "iphone")
+                    .foregroundStyle(.tint)
+                TextField("Device display name", text: $sendTabDeviceNameInput)
+                    .submitLabel(.done)
+                    .onSubmit {
+                        model.sendTabService.updateDeviceName(sendTabDeviceNameInput)
+                        sendTabDeviceNameInput = model.sendTabService.deviceName
+                        model.showToast("Device name saved")
+                    }
+                Button("Save") {
+                    model.sendTabService.updateDeviceName(sendTabDeviceNameInput)
+                    sendTabDeviceNameInput = model.sendTabService.deviceName
+                    model.showToast("Device name saved")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(sendTabDeviceNameInput.trimmingCharacters(in: .whitespacesAndNewlines) == model.sendTabService.deviceName)
+            }
+            .onAppear {
+                if sendTabDeviceNameInput.isEmpty {
+                    sendTabDeviceNameInput = model.sendTabService.deviceName
+                }
+            }
+
             NavigationLink {
                 SyncFromPCSheet(model: model, service: model.sendTabService)
             } label: {
