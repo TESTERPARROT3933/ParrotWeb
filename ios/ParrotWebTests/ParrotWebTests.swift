@@ -820,4 +820,28 @@ final class ParrotWebTests: XCTestCase {
         XCTAssertEqual(service.manualDevices.first?.name, "Gaming PC")
         XCTAssertEqual(service.manualDevices.first?.token, "tok2")
     }
+
+    func testSendTabBuildAndParsePairingURIRoundTrip() {
+        let uri = SendTabService.buildPairingURI(
+            host: "192.168.1.42",
+            port: 45892,
+            name: "KoMix iPad Pro",
+            platform: "iPadOS",
+            token: "abc123def456"
+        )
+        XCTAssertNotNil(uri)
+        XCTAssertTrue(uri!.hasPrefix("parrotweb-pair://192.168.1.42:45892?"))
+
+        let parsed = SendTabService.parsePairingURI(uri!)
+        XCTAssertNotNil(parsed)
+        XCTAssertEqual(parsed?.host, "192.168.1.42")
+        XCTAssertEqual(parsed?.port, 45892)
+        XCTAssertEqual(parsed?.name, "KoMix iPad Pro")
+        XCTAssertEqual(parsed?.platform, "iPadOS")
+        XCTAssertEqual(parsed?.token, "abc123def456")
+
+        // Invalid host/port returns nil
+        XCTAssertNil(SendTabService.buildPairingURI(host: "", port: 45892, name: "Test", platform: "iOS", token: "t"))
+        XCTAssertNil(SendTabService.buildPairingURI(host: "192.168.1.42", port: 0, name: "Test", platform: "iOS", token: "t"))
+    }
 }

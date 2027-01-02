@@ -1,3 +1,5 @@
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 struct SendTabSheet: View {
@@ -14,6 +16,8 @@ struct SendTabSheet: View {
     @State private var manualName: String = "My PC"
     @State private var manualToken: String = ""
     @State private var showingManualForm: Bool = false
+    @State private var qrRefreshTick: Int = 0
+    private let ciContext = CIContext()
 
     init(
         model: BrowserModel,
@@ -45,6 +49,16 @@ struct SendTabSheet: View {
 
     private var isCustomTarget: Bool {
         targetURL != nil
+    }
+
+    private func generateQRCodeImage(from string: String) -> UIImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(string.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+        guard let cgImage = ciContext.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: cgImage)
     }
 
     var body: some View {
@@ -146,10 +160,10 @@ struct SendTabSheet: View {
                     Button {
                         model.activeSheet = .qrScanner
                     } label: {
-                        Label("Scan PC Pairing QR Code", systemImage: "qrcode.viewfinder")
+                        Label("Scan Pairing QR Code", systemImage: "qrcode.viewfinder")
                     }
 
-                    DisclosureGroup("Add PC by IP Address", isExpanded: $showingManualForm) {
+                    DisclosureGroup("Add Device by IP Address", isExpanded: $showingManualForm) {
                         TextField("PC Name (e.g. Windows PC)", text: $manualName)
                         TextField("IP Address (e.g. 192.168.1.50)", text: $manualHost)
                             .textInputAutocapitalization(.never)
@@ -173,8 +187,75 @@ struct SendTabSheet: View {
                     }
                 }
 
+                Section("Pair This Device (QR Code)") {
+                    let _ = qrRefreshTick
+                    if let uri = service.pairingURI, let qrImage = generateQRCodeImage(from: uri) {
+                        VStack(spacing: 12) {
+                            Image(uiImage: qrImage)
+                                .interpolation(.none)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 196, height: 196)
+                                .padding(12)
+                                .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
+
+                            Text("Scan this QR code from ParrotWeb on your PC, Android, or another iPhone/iPad on the same Wi-Fi.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+
+                            if let ip = service.localIPAddress {
+                                let port = service.listeningPort > 0 ? Int(service.listeningPort) : Int(SendTabService.defaultHTTPPort)
+                                Text("\(ip):\(port)")
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .environment(\.layoutDirection, .leftToRight)
+                            }
+
+                            HStack(spacing: 10) {
+                                Button {
+                                    UIPasteboard.general.string = uri
+                                    model.showToast("Pairing link copied")
+                                } label: {
+                                    Label("Copy Link", systemImage: "doc.on.doc")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+
+                                Button {
+                                    qrRefreshTick += 1
+                                } label: {
+                                    Label("Refresh", systemImage: "arrow.clockwise")
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                    } else {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("Connect to Wi-Fi to generate pairing QR code", systemImage: "wifi.exclamationmark")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            Button {
+                                qrRefreshTick += 1
+                            } label: {
+                                Label("Retry", systemImage: "arrow.clockwise")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+
                 Section("This Device") {
                     LabeledContent("Name", value: service.deviceName)
+                    if let ip = service.localIPAddress {
+                        LabeledContent("IP Address", value: ip)
+                    }
                     LabeledContent("Status", value: service.listeningPort > 0 ? "Listening on port \(service.listeningPort)" : "Starting...")
                 }
             }

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Network
 import UIKit
@@ -492,6 +493,92 @@ final class SendTabService: ObservableObject {
             return nil
         }
         return decoded.ok ? decoded : nil
+    }
+
+    nonisolated static func localIPv4Address() -> String? {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+
+        var wifiAddress: String?
+        var otherEnAddress: String?
+        var fallbackAddress: String?
+
+        var ptr: UnsafeMutablePointer<ifaddrs>? = firstAddr
+        while let current = ptr {
+            let interface = current.pointee
+            let flags = Int32(interface.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0
+            let isRunning = (flags & IFF_RUNNING) != 0
+            let isLoopback = (flags & IFF_LOOPBACK) != 0
+
+            if isUp && isRunning && !isLoopback,
+               let addr = interface.ifa_addr,
+               addr.pointee.sa_family == UInt8(AF_INET) {
+                var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                let res = getnameinfo(
+                    addr,
+                    socklen_t(addr.pointee.sa_len),
+                    &hostname,
+                    socklen_t(hostname.count),
+                    nil,
+                    0,
+                    NI_NUMERICHOST
+                )
+                if res == 0 {
+                    let ip = String(cString: hostname)
+                    if !ip.isEmpty && !ip.hasPrefix("127.") && !ip.hasPrefix("169.254.") {
+                        let name = String(cString: interface.ifa_name)
+                        if name == "en0" {
+                            wifiAddress = ip
+                        } else if name.hasPrefix("en"), otherEnAddress == nil {
+                            otherEnAddress = ip
+                        } else if fallbackAddress == nil {
+                            fallbackAddress = ip
+                        }
+                    }
+                }
+            }
+            ptr = interface.ifa_next
+        }
+        return wifiAddress ?? otherEnAddress ?? fallbackAddress
+    }
+
+    nonisolated static func buildPairingURI(
+        host: String,
+        port: Int,
+        name: String,
+        platform: String,
+        token: String
+    ) -> String? {
+        let cleanHost = cleanHostString(host).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanHost.isEmpty, port > 0 && port <= 65535 else { return nil }
+        var components = URLComponents()
+        components.scheme = "parrotweb-pair"
+        components.host = cleanHost
+        components.port = port
+        components.queryItems = [
+            URLQueryItem(name: "name", value: name),
+            URLQueryItem(name: "platform", value: platform),
+            URLQueryItem(name: "token", value: token)
+        ]
+        return components.string
+    }
+
+    var localIPAddress: String? {
+        Self.localIPv4Address()
+    }
+
+    var pairingURI: String? {
+        guard let ip = Self.localIPv4Address() else { return nil }
+        let port = Int(listeningPort > 0 ? listeningPort : Self.defaultHTTPPort)
+        return Self.buildPairingURI(
+            host: ip,
+            port: port,
+            name: deviceName,
+            platform: devicePlatform,
+            token: pairingToken
+        )
     }
 
     nonisolated static func parsePairingURI(_ raw: String) -> DiscoveredDevice? {
