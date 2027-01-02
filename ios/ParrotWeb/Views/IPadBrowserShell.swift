@@ -45,7 +45,9 @@ struct IPadBrowserShell: View {
         let barH = settings.toolbarDensity.iPadBarHeight
         let isHorizontalTabs = (settings.tabBarStyle == .horizontal)
         let isInWebFS = (model.activeTab?.isInWebFullscreen ?? false)
-        let pageThemeSwiftColor = model.activeTab?.pageThemeColor.map { Color(uiColor: $0) }
+        let expandedTopChromeInset: CGFloat = isInWebFS
+            ? 0
+            : ((isHorizontalTabs ? (tabStripH + 8) : 0) + (barH + 10) + 1)
 
         GeometryReader { geo in
             let topSafeInset = max(26, geo.safeAreaInsets.top)
@@ -56,77 +58,63 @@ struct IPadBrowserShell: View {
                     Divider()
                 }
 
-                // WKWebView stays strictly below safeAreaInsets.top and below the docked toolbar
-                // so fixed-top website headers (e.g. YouTube Premium / Search bar) never get sliced in half
-                // under the status bar. Only HTML5 video fullscreen (`isInWebFS`) goes edge-to-edge.
+                // Full-bleed WKWebView so live scrolling content flows behind Apple's Liquid Glass strip,
+                // while WKWebView.setMinimumViewportInset keeps `position: fixed; top: 0` headers (YouTube)
+                // pinned strictly below `safeAreaInsets.top` — never sliced under the status bar.
                 ZStack(alignment: .top) {
-                    // Seamless page-matched backdrop strictly behind the status-bar safe area (no harsh black box)
+                    webWorkspaceArea(modeTint: modeTint, topChromeInset: expandedTopChromeInset)
+                        .ignoresSafeArea(.container, edges: [.top, .bottom])
+
+                    // Classic docked edge-to-edge ParrotWeb iPadOS toolbar (collapses smoothly to 0 on scroll down)
                     if !isInWebFS {
                         VStack(spacing: 0) {
-                            (pageThemeSwiftColor ?? chromeBg)
-                                .frame(height: topSafeInset)
-                            Spacer(minLength: 0)
-                        }
-                        .ignoresSafeArea(.container, edges: .top)
-                        .allowsHitTesting(false)
-                    }
-
-                    VStack(spacing: 0) {
-                        // Classic docked edge-to-edge ParrotWeb iPadOS toolbar (collapses smoothly to 0 on scroll down)
-                        if !isInWebFS {
                             VStack(spacing: 0) {
-                                VStack(spacing: 0) {
-                                    if isHorizontalTabs {
-                                        horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
-                                            .frame(height: max(0, (tabStripH + 8) * (1 - progress)))
-                                            .offset(y: -(tabStripH + 8) * progress)
-                                            .opacity(tabBarOpacity)
-                                            .clipped()
-                                    }
-
-                                    topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                                        .frame(height: max(0, (barH + 10) * (1 - progress)))
-                                        .offset(y: -(barH + 10) * 0.35 * progress)
-                                        .opacity(fullBarOpacity)
-                                        .allowsHitTesting(progress < 0.5)
+                                if isHorizontalTabs {
+                                    horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
+                                        .frame(height: max(0, (tabStripH + 8) * (1 - progress)))
+                                        .offset(y: -(tabStripH + 8) * progress)
+                                        .opacity(tabBarOpacity)
                                         .clipped()
                                 }
-                                .clipped()
-                                .background {
-                                    ZStack {
-                                        Rectangle().fill(.bar)
-                                        Rectangle().fill(chromeBg)
-                                    }
-                                    .ignoresSafeArea(.container, edges: .top)
-                                    .opacity(fullBarOpacity)
-                                }
 
-                                if let tab = model.activeTab, tab.isLoading {
-                                    ProgressView(value: tab.estimatedProgress)
-                                        .progressViewStyle(.linear)
-                                        .tint(modeTint)
-                                        .frame(height: 2)
-                                        .opacity(fullBarOpacity)
-                                } else if progress < 0.95 {
-                                    Divider()
-                                        .opacity(fullBarOpacity)
+                                topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                                    .frame(height: max(0, (barH + 10) * (1 - progress)))
+                                    .offset(y: -(barH + 10) * 0.35 * progress)
+                                    .opacity(fullBarOpacity)
+                                    .allowsHitTesting(progress < 0.5)
+                                    .clipped()
+                            }
+                            .clipped()
+                            .background {
+                                ZStack {
+                                    Rectangle().fill(.bar)
+                                    Rectangle().fill(chromeBg)
                                 }
+                                .ignoresSafeArea(.container, edges: .top)
+                                .opacity(fullBarOpacity)
+                            }
+
+                            if let tab = model.activeTab, tab.isLoading {
+                                ProgressView(value: tab.estimatedProgress)
+                                    .progressViewStyle(.linear)
+                                    .tint(modeTint)
+                                    .frame(height: 2)
+                                    .opacity(fullBarOpacity)
+                            } else if progress < 0.95 {
+                                Divider()
+                                    .opacity(fullBarOpacity)
                             }
                         }
-
-                        webWorkspaceArea(modeTint: modeTint, topChromeInset: 0)
-                            .ignoresSafeArea(.container, edges: isInWebFS ? [.top, .bottom] : [.bottom])
                     }
 
-                    // Safari-style slim status-bar-integrated Liquid Glass top strip (shown on scroll down)
+                    // Safari-style slim status-bar-integrated Apple Liquid Glass top strip (shown on scroll down)
                     if let tab = model.activeTab, !isInWebFS, progress > 0.3 {
                         collapsedDomainBar(
                             tab: tab,
                             mode: mode,
                             modeTint: modeTint,
                             stripHeight: topSafeInset,
-                            glassTintOpacity: glassTintOpacity,
-                            pageTint: pageThemeSwiftColor
+                            glassTintOpacity: glassTintOpacity
                         )
                         .ignoresSafeArea(.container, edges: .top)
                         .opacity(compactBarOpacity)
@@ -169,8 +157,7 @@ struct IPadBrowserShell: View {
         mode: BrowsingMode,
         modeTint: Color,
         stripHeight: CGFloat,
-        glassTintOpacity: Double,
-        pageTint: Color? = nil
+        glassTintOpacity: Double
     ) -> some View {
         Button {
             model.isFullscreenChromeHidden = false
@@ -180,8 +167,7 @@ struct IPadBrowserShell: View {
                 LiquidGlassSlimTopStripBackground(
                     tint: modeTint,
                     tintOpacity: glassTintOpacity,
-                    colorScheme: colorScheme,
-                    pageTint: pageTint
+                    colorScheme: colorScheme
                 )
 
                 // Centered compact security icon + domain between left status clock/date and right Wi-Fi/battery

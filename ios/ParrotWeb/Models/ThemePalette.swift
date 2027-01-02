@@ -376,27 +376,24 @@ struct StatusBarGlassBackdrop: View {
     }
 }
 
-/// Full-width Safari-style slim Liquid Glass strip integrated into the top status-bar area
-/// when the iPad toolbar collapses on scroll. Blends smoothly with the webpage's theme color with zero black box.
+/// Full-width Safari-style slim Apple Liquid Glass strip integrated into the top status-bar area
+/// when the iPad toolbar collapses on scroll. Renders pure translucent Liquid Glass directly over
+/// the full-bleed scrolling webpage with zero opaque backing box so live content refracts cleanly underneath.
 struct LiquidGlassSlimTopStripBackground: View {
     var tint: Color
     var tintOpacity: Double
     var colorScheme: ColorScheme
-    var pageTint: Color? = nil
 
     var body: some View {
-        let clampedTint = min(0.28, max(0.04, tintOpacity * 0.85))
+        let clampedTint = min(0.24, max(0.03, tintOpacity * 0.7))
         ZStack(alignment: .bottom) {
-            if let pageTint {
-                Rectangle()
-                    .fill(pageTint.opacity(colorScheme == .dark ? 0.55 : 0.45))
-            }
-
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
-                Rectangle()
-                    .fill(.clear)
-                    .glassEffect(.regular.tint(tint.opacity(clampedTint * 1.4)), in: Rectangle())
+                let glass: Glass = clampedTint > 0.035
+                    ? .regular.tint(tint.opacity(clampedTint * 1.45))
+                    : .regular
+                Color.clear
+                    .glassEffect(glass, in: Rectangle())
             } else {
                 fallbackGlass(clampedTint: clampedTint)
             }
@@ -408,20 +405,20 @@ struct LiquidGlassSlimTopStripBackground: View {
             VStack(spacing: 0) {
                 LinearGradient(
                     colors: [
-                        Color.white.opacity(colorScheme == .dark ? 0.16 : 0.34),
+                        Color.white.opacity(colorScheme == .dark ? 0.14 : 0.30),
                         Color.clear
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
-                .frame(height: 6)
+                .frame(height: 5)
                 Spacer(minLength: 0)
             }
             .allowsHitTesting(false)
 
             // Crisp 0.5pt bottom hairline divider
             Rectangle()
-                .fill(colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.12))
+                .fill(colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.12))
                 .frame(height: 0.5)
         }
     }

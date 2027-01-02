@@ -112,18 +112,31 @@ final class WebViewHostViewController: UIViewController {
             sv.contentInsetAdjustmentBehavior = .never
         }
 
-        let targetTop = lastIsFullscreen ? 0 : lastTopChromeInset
-        let targetBottom = lastIsFullscreen ? 0 : (view.safeAreaInsets.bottom + lastBottomChromeInset)
+        let safeTop = view.safeAreaInsets.top
+        let safeBottom = view.safeAreaInsets.bottom
+        let minTop = lastIsFullscreen ? 0 : safeTop
+        let maxTop = lastIsFullscreen ? 0 : (safeTop + lastTopChromeInset)
+        let minBottom = lastIsFullscreen ? 0 : safeBottom
+        let maxBottom = lastIsFullscreen ? 0 : (safeBottom + lastBottomChromeInset)
+
+        // Tell WebKit's Layout Viewport to keep `position: fixed; top: 0` headers (like YouTube's
+        // YouTube Premium / Search bar) strictly below `safeAreaInsets.top`, while keeping the
+        // WKWebView frame full-bleed so scrolling content flows behind Apple's Liquid Glass strip!
+        webView.setMinimumViewportInset(
+            UIEdgeInsets(top: minTop, left: 0, bottom: minBottom, right: 0),
+            maximumViewportInset: UIEdgeInsets(top: maxTop, left: 0, bottom: maxBottom, right: 0)
+        )
+
         let oldTop = sv.contentInset.top
         let oldBottom = sv.contentInset.bottom
 
-        if abs(targetTop - oldTop) > 0.5 || abs(targetBottom - oldBottom) > 0.5 {
+        if abs(maxTop - oldTop) > 0.5 || abs(maxBottom - oldBottom) > 0.5 {
             let wasAtTop = (oldTop <= 0.5 && sv.contentOffset.y <= 2) || abs(sv.contentOffset.y + oldTop) <= 6
-            let nextInsets = UIEdgeInsets(top: targetTop, left: 0, bottom: targetBottom, right: 0)
+            let nextInsets = UIEdgeInsets(top: maxTop, left: 0, bottom: maxBottom, right: 0)
             sv.contentInset = nextInsets
             sv.scrollIndicatorInsets = nextInsets
             if wasAtTop {
-                sv.contentOffset = CGPoint(x: sv.contentOffset.x, y: -targetTop)
+                sv.contentOffset = CGPoint(x: sv.contentOffset.x, y: -maxTop)
             }
         }
     }
@@ -157,7 +170,7 @@ struct WebPaneView: View {
                     underPageColor: tab.pageThemeColor
                 )
                 .id("web-\(tab.id.uuidString)")
-                .ignoresSafeArea(.container, edges: tab.isInWebFullscreen ? [.top, .bottom] : [.bottom])
+                .ignoresSafeArea(.container, edges: [.top, .bottom])
 
                 if let loadError = tab.loadError {
                     WebErrorPageView(error: loadError, tab: tab, model: model, settings: settings)
