@@ -377,20 +377,26 @@ struct StatusBarGlassBackdrop: View {
 }
 
 /// Full-width Safari-style slim Liquid Glass strip integrated into the top status-bar area
-/// when the iPad toolbar collapses on scroll. Lets scrolling webpage content softly blur and glow underneath.
+/// when the iPad toolbar collapses on scroll. Blends smoothly with the webpage's theme color with zero black box.
 struct LiquidGlassSlimTopStripBackground: View {
     var tint: Color
     var tintOpacity: Double
     var colorScheme: ColorScheme
+    var pageTint: Color? = nil
 
     var body: some View {
         let clampedTint = min(0.28, max(0.04, tintOpacity * 0.85))
         ZStack(alignment: .bottom) {
+            if let pageTint {
+                Rectangle()
+                    .fill(pageTint.opacity(colorScheme == .dark ? 0.55 : 0.45))
+            }
+
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
                 Rectangle()
                     .fill(.clear)
-                    .glassEffect(.regular.tint(tint.opacity(clampedTint * 1.6)), in: Rectangle())
+                    .glassEffect(.regular.tint(tint.opacity(clampedTint * 1.4)), in: Rectangle())
             } else {
                 fallbackGlass(clampedTint: clampedTint)
             }

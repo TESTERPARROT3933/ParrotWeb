@@ -112,7 +112,7 @@ final class WebViewHostViewController: UIViewController {
             sv.contentInsetAdjustmentBehavior = .never
         }
 
-        let targetTop = lastIsFullscreen ? 0 : (view.safeAreaInsets.top + lastTopChromeInset)
+        let targetTop = lastIsFullscreen ? 0 : lastTopChromeInset
         let targetBottom = lastIsFullscreen ? 0 : (view.safeAreaInsets.bottom + lastBottomChromeInset)
         let oldTop = sv.contentInset.top
         let oldBottom = sv.contentInset.bottom
@@ -157,7 +157,7 @@ struct WebPaneView: View {
                     underPageColor: tab.pageThemeColor
                 )
                 .id("web-\(tab.id.uuidString)")
-                .ignoresSafeArea(.container, edges: [.top, .bottom])
+                .ignoresSafeArea(.container, edges: tab.isInWebFullscreen ? [.top, .bottom] : [.bottom])
 
                 if let loadError = tab.loadError {
                     WebErrorPageView(error: loadError, tab: tab, model: model, settings: settings)
