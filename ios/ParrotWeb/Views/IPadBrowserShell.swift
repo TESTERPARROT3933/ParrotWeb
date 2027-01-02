@@ -45,9 +45,7 @@ struct IPadBrowserShell: View {
         let barH = settings.toolbarDensity.iPadBarHeight
         let isHorizontalTabs = (settings.tabBarStyle == .horizontal)
         let isInWebFS = (model.activeTab?.isInWebFullscreen ?? false)
-        let expandedTopChromeInset: CGFloat = isInWebFS
-            ? 0
-            : ((isHorizontalTabs ? (tabStripH + 8) : 0) + (barH + 10) + 1)
+        let pageThemeSwiftColor = model.activeTab?.pageThemeColor.map { Color(uiColor: $0) }
 
         GeometryReader { geo in
             let topSafeInset = max(26, geo.safeAreaInsets.top)
@@ -58,53 +56,66 @@ struct IPadBrowserShell: View {
                     Divider()
                 }
 
-                // Full-bleed WKWebView so live scrolling content flows behind Apple's Liquid Glass strip,
-                // while WKWebView.setMinimumViewportInset keeps `position: fixed; top: 0` headers (YouTube)
-                // pinned strictly below `safeAreaInsets.top` — never sliced under the status bar.
+                // WKWebView starts strictly below safeAreaInsets.top and below the docked toolbar
+                // so `position: fixed; top: 0` headers (YouTube) are NEVER sliced under the status bar.
+                // Meanwhile `clipsToBounds = false` on WKWebView lets scrolled content flow behind
+                // the top Apple Liquid Glass strip for real iOS 26 refraction & translucency.
                 ZStack(alignment: .top) {
-                    webWorkspaceArea(modeTint: modeTint, topChromeInset: expandedTopChromeInset)
-                        .ignoresSafeArea(.container, edges: [.top, .bottom])
-
-                    // Classic docked edge-to-edge ParrotWeb iPadOS toolbar (collapses smoothly to 0 on scroll down)
-                    if !isInWebFS {
+                    // Subtle page-matched wash behind status bar at scroll 0 (zero black box)
+                    if !isInWebFS, let pageThemeSwiftColor {
                         VStack(spacing: 0) {
+                            pageThemeSwiftColor
+                                .opacity(colorScheme == .dark ? 0.35 : 0.25)
+                                .frame(height: topSafeInset)
+                            Spacer(minLength: 0)
+                        }
+                        .ignoresSafeArea(.container, edges: .top)
+                        .allowsHitTesting(false)
+                    }
+
+                    VStack(spacing: 0) {
+                        // Classic docked ParrotWeb iPadOS toolbar with Apple Liquid Glass surface
+                        if !isInWebFS {
                             VStack(spacing: 0) {
-                                if isHorizontalTabs {
-                                    horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
-                                        .frame(height: max(0, (tabStripH + 8) * (1 - progress)))
-                                        .offset(y: -(tabStripH + 8) * progress)
-                                        .opacity(tabBarOpacity)
+                                VStack(spacing: 0) {
+                                    if isHorizontalTabs {
+                                        horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
+                                            .frame(height: max(0, (tabStripH + 8) * (1 - progress)))
+                                            .offset(y: -(tabStripH + 8) * progress)
+                                            .opacity(tabBarOpacity)
+                                            .clipped()
+                                    }
+
+                                    topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
+                                        .frame(height: max(0, (barH + 10) * (1 - progress)))
+                                        .offset(y: -(barH + 10) * 0.35 * progress)
+                                        .opacity(fullBarOpacity)
+                                        .allowsHitTesting(progress < 0.5)
                                         .clipped()
                                 }
-
-                                topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                                    .frame(height: max(0, (barH + 10) * (1 - progress)))
-                                    .offset(y: -(barH + 10) * 0.35 * progress)
+                                .clipped()
+                                .background {
+                                    LiquidGlassSlimTopStripBackground(
+                                        tint: modeTint,
+                                        tintOpacity: glassTintOpacity,
+                                        colorScheme: colorScheme
+                                    )
+                                    .ignoresSafeArea(.container, edges: .top)
                                     .opacity(fullBarOpacity)
-                                    .allowsHitTesting(progress < 0.5)
-                                    .clipped()
-                            }
-                            .clipped()
-                            .background {
-                                ZStack {
-                                    Rectangle().fill(.bar)
-                                    Rectangle().fill(chromeBg)
                                 }
-                                .ignoresSafeArea(.container, edges: .top)
-                                .opacity(fullBarOpacity)
-                            }
 
-                            if let tab = model.activeTab, tab.isLoading {
-                                ProgressView(value: tab.estimatedProgress)
-                                    .progressViewStyle(.linear)
-                                    .tint(modeTint)
-                                    .frame(height: 2)
-                                    .opacity(fullBarOpacity)
-                            } else if progress < 0.95 {
-                                Divider()
-                                    .opacity(fullBarOpacity)
+                                if let tab = model.activeTab, tab.isLoading {
+                                    ProgressView(value: tab.estimatedProgress)
+                                        .progressViewStyle(.linear)
+                                        .tint(modeTint)
+                                        .frame(height: 2)
+                                        .opacity(fullBarOpacity)
+                                }
                             }
                         }
+
+                        webWorkspaceArea(modeTint: modeTint, topChromeInset: 0)
+                            .ignoresSafeArea(.container, edges: isInWebFS ? [.top, .bottom] : [.bottom])
                     }
 
                     // Safari-style slim status-bar-integrated Apple Liquid Glass top strip (shown on scroll down)
@@ -220,7 +231,6 @@ struct IPadBrowserShell: View {
         let extraPinned = settings.pinnedToolbarActions.filter { action in
             action != .translate && action != .readerMode && action != .splitView
         }
-        let omniboxFill = ThemePalette.omniboxBackground(for: mode, colorScheme: colorScheme)
 
         return HStack(spacing: 10) {
             // Left docked navigation controls: Sidebar, Back, Forward, Reload
@@ -473,14 +483,12 @@ struct IPadBrowserShell: View {
             .padding(.vertical, 5)
             .frame(minWidth: 160, maxWidth: .infinity)
             .layoutPriority(1)
-            .background(omniboxFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(
-                        isEditingOmnibox ? modeTint.opacity(0.7) : Color.primary.opacity(0.12),
-                        lineWidth: isEditingOmnibox ? 1.25 : 0.65
-                    )
-            }
+            .liquidGlass(
+                cornerRadius: 12,
+                tint: modeTint,
+                tintOpacity: isEditingOmnibox ? max(0.18, settings.glassIntensity * 1.25) : max(0.08, settings.glassIntensity * 0.65),
+                interactive: false
+            )
 
             // Right docked utility controls: extra pinned actions, Split View, Side Panel, Tabs, More, Account
             HStack(spacing: 2) {
