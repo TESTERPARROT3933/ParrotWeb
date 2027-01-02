@@ -650,110 +650,12 @@ struct IPadBrowserShell: View {
                 ForEach(model.workspaceTabs) { tab in
                     let group = model.tabGroup(for: tab)
                     if group?.isCollapsed != true || tab.id == model.activeTabID {
-                        let isActive = tab.id == model.activeTabID
-                        let tabTint = group.map { Color(hex: $0.colorHex) } ?? modeTint
-                        HStack(spacing: 6) {
-                            if let group {
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(Color(hex: group.colorHex))
-                                    .frame(width: 3, height: 14)
-                            }
-                            FaviconView(
-                                url: tab.url,
-                                explicitImage: tab.faviconImage,
-                                fallbackSymbol: tab.mode.sfSymbol,
-                                size: 14,
-                                allowThirdPartyFallback: tab.mode != .parrotMax
-                            )
-                            Text(tab.title)
-                                .font(.caption.weight(isActive ? .semibold : .regular))
-                                .lineLimit(1)
-                                .frame(maxWidth: 148, alignment: .leading)
-                            if !tab.isPinned {
-                                Button { model.closeTab(tab) } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 24, height: 24)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            isActive
-                                ? (colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.88))
-                                : Color.primary.opacity(0.05),
-                            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        horizontalTabChip(
+                            tab: tab,
+                            group: group,
+                            workspaceGroups: workspaceGroups,
+                            modeTint: modeTint
                         )
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .strokeBorder(
-                                    group.map { Color(hex: $0.colorHex).opacity(isActive ? 0.65 : 0.35) }
-                                        ?? (isActive ? tabTint.opacity(0.45) : Color.primary.opacity(0.08)),
-                                    lineWidth: isActive ? 1 : 0.5
-                                )
-                        }
-                        .onTapGesture {
-                            model.selectTab(tab)
-                        }
-                        .onDrag {
-                            draggedTabID = tab.id
-                            return NSItemProvider(object: tab.id.uuidString as NSString)
-                        }
-                        .onDrop(of: [UTType.text], delegate: TabReorderDropDelegate(
-                            targetTabID: tab.id,
-                            draggedTabID: $draggedTabID,
-                            onMove: { fromID, toID in
-                                withAnimation(settings.reducedMotion ? nil : .easeInOut(duration: 0.16)) {
-                                    model.moveTab(fromID: fromID, toID: toID)
-                                }
-                            }
-                        ))
-                        .contextMenu {
-                            Button {
-                                pendingGroupTabID = tab.id
-                                newGroupName = ""
-                                showingNewGroupAlert = true
-                            } label: {
-                                Label("Add to New Tab Group", systemImage: "folder.badge.plus")
-                            }
-
-                            if !workspaceGroups.isEmpty {
-                                Menu("Move to Group") {
-                                    ForEach(workspaceGroups) { g in
-                                        Button(g.name) {
-                                            model.assignTab(tab, toGroup: g.id)
-                                        }
-                                    }
-                                }
-                            }
-
-                            if tab.groupID != nil {
-                                Button("Remove from Group") {
-                                    model.assignTab(tab, toGroup: nil)
-                                }
-                            }
-
-                            Divider()
-
-                            Button {
-                                tab.isPinned.toggle()
-                                model.saveSession()
-                            } label: {
-                                Label(tab.isPinned ? "Unpin Tab" : "Pin Tab", systemImage: tab.isPinned ? "pin.slash" : "pin")
-                            }
-
-                            if let tabURL = tab.url {
-                                sendTabContextMenuItem(url: tabURL, title: tab.title)
-                            }
-
-                            Button("Close Tab", role: .destructive) {
-                                model.closeTab(tab)
-                            }
-                        }
                     }
                 }
 
@@ -788,6 +690,120 @@ struct IPadBrowserShell: View {
                 }
                 pendingGroupTabID = nil
                 newGroupName = ""
+            }
+        }
+    }
+
+    // MARK: - Horizontal Tab Chip
+
+    private func horizontalTabChip(
+        tab: BrowserTab,
+        group: TabGroup?,
+        workspaceGroups: [TabGroup],
+        modeTint: Color
+    ) -> some View {
+        let isActive: Bool = (tab.id == model.activeTabID)
+        let activeFill: Color = colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.88)
+        let tabFill: Color = isActive ? activeFill : Color.primary.opacity(0.05)
+        let tabStroke: Color = {
+            if let group {
+                return Color(hex: group.colorHex).opacity(isActive ? 0.65 : 0.35)
+            }
+            return isActive ? modeTint.opacity(0.45) : Color.primary.opacity(0.08)
+        }()
+        let strokeWidth: CGFloat = isActive ? 1.0 : 0.5
+
+        return HStack(spacing: 6) {
+            if let group {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color(hex: group.colorHex))
+                    .frame(width: 3, height: 14)
+            }
+            FaviconView(
+                url: tab.url,
+                explicitImage: tab.faviconImage,
+                fallbackSymbol: tab.mode.sfSymbol,
+                size: 14,
+                allowThirdPartyFallback: tab.mode != .parrotMax
+            )
+            Text(tab.title)
+                .font(.caption.weight(isActive ? .semibold : .regular))
+                .lineLimit(1)
+                .frame(maxWidth: 148, alignment: .leading)
+            if !tab.isPinned {
+                Button { model.closeTab(tab) } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(tabFill, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .strokeBorder(tabStroke, lineWidth: strokeWidth)
+        }
+        .onTapGesture {
+            model.selectTab(tab)
+        }
+        .onDrag {
+            draggedTabID = tab.id
+            return NSItemProvider(object: tab.id.uuidString as NSString)
+        }
+        .onDrop(of: [UTType.text], delegate: TabReorderDropDelegate(
+            targetTabID: tab.id,
+            draggedTabID: $draggedTabID,
+            onMove: { fromID, toID in
+                withAnimation(settings.reducedMotion ? nil : .easeInOut(duration: 0.16)) {
+                    model.moveTab(fromID: fromID, toID: toID)
+                }
+            }
+        ))
+        .contextMenu {
+            Button {
+                pendingGroupTabID = tab.id
+                newGroupName = ""
+                showingNewGroupAlert = true
+            } label: {
+                Label("Add to New Tab Group", systemImage: "folder.badge.plus")
+            }
+
+            if !workspaceGroups.isEmpty {
+                Menu("Move to Group") {
+                    ForEach(workspaceGroups) { g in
+                        Button(g.name) {
+                            model.assignTab(tab, toGroup: g.id)
+                        }
+                    }
+                }
+            }
+
+            if tab.groupID != nil {
+                Button("Remove from Group") {
+                    model.assignTab(tab, toGroup: nil)
+                }
+            }
+
+            Divider()
+
+            Button {
+                tab.isPinned.toggle()
+                model.saveSession()
+            } label: {
+                Label(tab.isPinned ? "Unpin Tab" : "Pin Tab", systemImage: tab.isPinned ? "pin.slash" : "pin")
+            }
+
+            if let tabURL = tab.url {
+                sendTabContextMenuItem(url: tabURL, title: tab.title)
+            }
+
+            Button("Close Tab", role: .destructive) {
+                model.closeTab(tab)
             }
         }
     }
