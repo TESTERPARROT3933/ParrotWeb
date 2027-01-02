@@ -47,11 +47,10 @@ struct IPadBrowserShell: View {
         let isInWebFS = (model.activeTab?.isInWebFullscreen ?? false)
         let expandedTopChromeInset: CGFloat = isInWebFS
             ? 0
-            : ((isHorizontalTabs ? (tabStripH + 18) : 0) + (barH + 14) + 4)
-        let pageThemeSwiftColor = model.activeTab?.pageThemeColor.map { Color(uiColor: $0) }
+            : ((isHorizontalTabs ? (tabStripH + 8) : 0) + (barH + 10) + 1)
 
         GeometryReader { geo in
-            let topSafeInset = geo.safeAreaInsets.top
+            let topSafeInset = max(26, geo.safeAreaInsets.top)
             HStack(spacing: 0) {
                 if !isCollapsed && !isHorizontalTabs && model.isSidebarVisible {
                     verticalSidebar(modeTint: modeTint, chromeBg: chromeBg)
@@ -59,64 +58,65 @@ struct IPadBrowserShell: View {
                     Divider()
                 }
 
-                // Full-bleed web canvas with floating Liquid Glass capsules overlaid directly on top (zero black box)
+                // Full-bleed web canvas: starts cleanly below docked toolbar at scroll 0,
+                // and flows smoothly underneath the slim Liquid Glass top strip when scrolling down.
                 ZStack(alignment: .top) {
                     webWorkspaceArea(modeTint: modeTint, topChromeInset: expandedTopChromeInset)
                         .ignoresSafeArea(.container, edges: [.top, .bottom])
 
-                    // Subtle top-edge gradient scrim behind status bar (fades smoothly to .clear)
-                    if !isInWebFS {
-                        StatusBarGlassBackdrop(
-                            mode: mode,
-                            accent: settings.accentColor,
-                            colorScheme: colorScheme,
-                            intensity: glassTintOpacity,
-                            height: topSafeInset,
-                            pageTint: pageThemeSwiftColor
-                        )
-                    }
-
-                    // Floating Liquid Glass chrome overlaid directly over the live full-bleed webpage
+                    // Classic docked edge-to-edge ParrotWeb iPadOS toolbar (when expanded)
                     if !isInWebFS {
                         VStack(spacing: 0) {
                             VStack(spacing: 0) {
                                 if isHorizontalTabs {
                                     horizontalTabStrip(modeTint: modeTint, chromeBg: chromeBg)
-                                        .frame(height: max(0, (tabStripH + 18) * (1 - progress)))
-                                        .offset(y: -(tabStripH + 18) * progress)
+                                        .frame(height: max(0, (tabStripH + 8) * (1 - progress)))
+                                        .offset(y: -(tabStripH + 8) * progress)
                                         .opacity(tabBarOpacity)
                                         .clipped()
                                 }
 
                                 topOmniboxBar(mode: mode, modeTint: modeTint, chromeBg: chromeBg)
-                                    .frame(height: max(0, (barH + 14) * (1 - progress)))
-                                    .offset(y: -(barH + 14) * 0.35 * progress)
+                                    .frame(height: max(0, (barH + 10) * (1 - progress)))
+                                    .offset(y: -(barH + 10) * 0.35 * progress)
                                     .opacity(fullBarOpacity)
                                     .allowsHitTesting(progress < 0.5)
                                     .clipped()
                             }
                             .clipped()
+                            .background {
+                                ZStack {
+                                    Rectangle().fill(.bar)
+                                    Rectangle().fill(chromeBg)
+                                }
+                                .ignoresSafeArea(.container, edges: .top)
+                                .opacity(fullBarOpacity)
+                            }
 
                             if let tab = model.activeTab, tab.isLoading {
                                 ProgressView(value: tab.estimatedProgress)
                                     .progressViewStyle(.linear)
                                     .tint(modeTint)
                                     .frame(height: 2)
-                                    .padding(.horizontal, 18)
+                                    .opacity(fullBarOpacity)
+                            } else {
+                                Divider()
                                     .opacity(fullBarOpacity)
                             }
                         }
-                        .background(Color.clear)
                     }
 
-                    // Firefox-style floating Liquid Glass domain pill positioned strictly BELOW the status bar
+                    // Safari-style slim status-bar-integrated Liquid Glass top strip (shown on scroll down)
                     if let tab = model.activeTab, !isInWebFS, progress > 0.3 {
-                        LiquidGlassGroup {
-                            collapsedDomainBar(tab: tab, mode: mode, modeTint: modeTint)
-                        }
-                        .padding(.top, 6)
+                        collapsedDomainBar(
+                            tab: tab,
+                            mode: mode,
+                            modeTint: modeTint,
+                            stripHeight: topSafeInset,
+                            glassTintOpacity: glassTintOpacity
+                        )
+                        .ignoresSafeArea(.container, edges: .top)
                         .opacity(compactBarOpacity)
-                        .scaleEffect(CGFloat(0.94 + (0.06 * compactBarOpacity)))
                         .allowsHitTesting(progress >= 0.5)
                     }
                 }
@@ -149,35 +149,44 @@ struct IPadBrowserShell: View {
         }
     }
 
-    // MARK: - Firefox-Style Theme-Tinted Liquid Glass Collapsed Domain Pill (Below Status Bar)
+    // MARK: - Safari-Style Slim Status-Bar-Integrated Liquid Glass Collapsed Strip
 
-    private func collapsedDomainBar(tab: BrowserTab, mode: BrowsingMode, modeTint: Color) -> some View {
+    private func collapsedDomainBar(
+        tab: BrowserTab,
+        mode: BrowsingMode,
+        modeTint: Color,
+        stripHeight: CGFloat,
+        glassTintOpacity: Double
+    ) -> some View {
         Button {
             model.isFullscreenChromeHidden = false
             tab.expandChrome()
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(mode == .normal ? (tab.isSecure ? modeTint : Color.orange) : modeTint)
-                Text(URLResolver.displayHost(for: tab.url))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .environment(\.layoutDirection, .leftToRight)
+            ZStack {
+                LiquidGlassSlimTopStripBackground(
+                    tint: modeTint,
+                    tintOpacity: glassTintOpacity,
+                    colorScheme: colorScheme
+                )
+
+                // Centered compact security icon + domain between left status clock/date and right Wi-Fi/battery
+                HStack(spacing: 4) {
+                    Image(systemName: mode == .normal ? (tab.isSecure ? "lock.fill" : "exclamationmark.triangle") : mode.sfSymbol)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(mode == .normal ? (tab.isSecure ? Color.secondary : Color.orange) : modeTint)
+                    Text(URLResolver.displayHost(for: tab.url))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .environment(\.layoutDirection, .leftToRight)
+                }
+                .frame(maxWidth: 260)
+                .padding(.horizontal, 12)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
-            .liquidGlassCapsule(
-                tint: modeTint,
-                tintOpacity: max(0.14, settings.glassIntensity * 1.15),
-                interactive: true
-            )
-            .contentShape(Capsule())
-            .contentShape(.contextMenuPreview, Capsule())
-            .padding(.horizontal, 16)
-            .frame(maxWidth: 320)
+            .frame(maxWidth: .infinity)
+            .frame(height: stripHeight)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -204,18 +213,17 @@ struct IPadBrowserShell: View {
         }
     }
 
-    // MARK: - Top Floating Liquid Glass Pills (Left Nav | Centered Omnibox | Right Utilities)
+    // MARK: - Classic Docked ParrotWeb Top Omnibox Bar
 
     private func topOmniboxBar(mode: BrowsingMode, modeTint: Color, chromeBg: Color) -> some View {
         let extraPinned = settings.pinnedToolbarActions.filter { action in
             action != .translate && action != .readerMode && action != .splitView
         }
-        return LiquidGlassGroup(spacing: 10) {
-        HStack(spacing: 10) {
-            // Left floating glass navigation pill: Sidebar, Back, Forward, Reload
-            // NOTE: Keep `interactive: false` on multi-button container capsules so iOS 26 GlassEffect
-            // never intercepts wide finger touches meant for child buttons (Apple Pencil only hid the bug).
-            HStack(spacing: 0) {
+        let omniboxFill = ThemePalette.omniboxBackground(for: mode, colorScheme: colorScheme)
+
+        return HStack(spacing: 10) {
+            // Left docked navigation controls: Sidebar, Back, Forward, Reload
+            HStack(spacing: 2) {
                 if settings.tabBarStyle == .sidebar {
                     Button {
                         withAnimation(settings.reducedMotion ? nil : .easeInOut(duration: 0.2)) {
@@ -259,44 +267,39 @@ struct IPadBrowserShell: View {
                 }
                 .accessibilityLabel(model.activeTab?.isLoading == true ? "Stop" : "Reload")
             }
-            .font(.system(size: 14.5, weight: .medium))
+            .font(.system(size: 15, weight: .medium))
             .buttonStyle(.plain)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .liquidGlassCapsule(
-                tint: modeTint,
-                tintOpacity: max(0.08, settings.glassIntensity * 0.7),
-                interactive: false
-            )
             .fixedSize(horizontal: true, vertical: false)
 
-            // Centered floating glass Omnibox pill: mode badge, lock/shield, domain/URL, Reader, Translate, Bookmark
-            HStack(spacing: 8) {
-                Menu {
-                    Button { _ = model.createTab(mode: .normal, url: nil, select: true) } label: {
-                        Label("New Normal Tab", systemImage: BrowsingMode.normal.sfSymbol)
-                    }
-                    Button { _ = model.createTab(mode: .incognito, url: nil, select: true) } label: {
-                        Label("New Incognito Tab", systemImage: BrowsingMode.incognito.sfSymbol)
-                    }
-                    Button { _ = model.createTab(mode: .parrotMax, url: nil, select: true) } label: {
-                        Label("New Parrot Mode Tab", systemImage: BrowsingMode.parrotMax.sfSymbol)
-                    }
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: mode.sfSymbol)
-                            .font(.system(size: 11, weight: .semibold))
-                        if mode != .normal {
-                            Text(mode.shortTitle)
-                                .font(.caption2.weight(.semibold))
-                        }
-                    }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
-                    .background(modeTint.opacity(0.16), in: Capsule())
-                    .foregroundStyle(modeTint)
+            // Mode switcher pill
+            Menu {
+                Button { _ = model.createTab(mode: .normal, url: nil, select: true) } label: {
+                    Label("New Normal Tab", systemImage: BrowsingMode.normal.sfSymbol)
                 }
+                Button { _ = model.createTab(mode: .incognito, url: nil, select: true) } label: {
+                    Label("New Incognito Tab", systemImage: BrowsingMode.incognito.sfSymbol)
+                }
+                Button { _ = model.createTab(mode: .parrotMax, url: nil, select: true) } label: {
+                    Label("New Parrot Mode Tab", systemImage: BrowsingMode.parrotMax.sfSymbol)
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: mode.sfSymbol)
+                        .font(.system(size: 12, weight: .semibold))
+                    if mode != .normal {
+                        Text(mode.shortTitle)
+                            .font(.caption.weight(.semibold))
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 6)
+                .background(modeTint.opacity(0.16), in: Capsule())
+                .foregroundStyle(modeTint)
+            }
+            .fixedSize(horizontal: true, vertical: false)
 
+            // Classic crisp rounded-rect Omnibox
+            HStack(spacing: 8) {
                 Button {
                     model.activeSheet = .certificate
                 } label: {
@@ -466,18 +469,20 @@ struct IPadBrowserShell: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.vertical, 5)
             .frame(minWidth: 160, maxWidth: .infinity)
             .layoutPriority(1)
-            .liquidGlassCapsule(
-                tint: modeTint,
-                tintOpacity: isEditingOmnibox ? max(0.20, settings.glassIntensity * 1.35) : max(0.11, settings.glassIntensity * 0.85),
-                interactive: false
-            )
+            .background(omniboxFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .strokeBorder(
+                        isEditingOmnibox ? modeTint.opacity(0.7) : Color.primary.opacity(0.12),
+                        lineWidth: isEditingOmnibox ? 1.25 : 0.65
+                    )
+            }
 
-            // Right floating glass utility pill: extra pinned actions, Split View, Side Panel, Tabs, More, Account
-            // Keep `interactive: false` on multi-button container capsule so finger taps hit buttons reliably.
-            HStack(spacing: 0) {
+            // Right docked utility controls: extra pinned actions, Split View, Side Panel, Tabs, More, Account
+            HStack(spacing: 2) {
                 ForEach(extraPinned) { action in
                     pinnedActionButton(action, modeTint: modeTint)
                 }
@@ -538,20 +543,12 @@ struct IPadBrowserShell: View {
                 }
                 .accessibilityLabel("Account")
             }
-            .font(.system(size: 15, weight: .medium))
+            .font(.system(size: 15.5, weight: .medium))
             .buttonStyle(.plain)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 3)
-            .liquidGlassCapsule(
-                tint: modeTint,
-                tintOpacity: max(0.08, settings.glassIntensity * 0.7),
-                interactive: false
-            )
             .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        }
+        .padding(.vertical, 5)
     }
 
     @ViewBuilder
@@ -683,18 +680,21 @@ struct IPadBrowserShell: View {
                                 .buttonStyle(.plain)
                             }
                         }
-                        .padding(.horizontal, 11)
+                        .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .liquidGlassCapsule(
-                            tint: isActive ? tabTint : modeTint,
-                            tintOpacity: isActive ? max(0.20, settings.glassIntensity * 1.35) : max(0.06, settings.glassIntensity * 0.42),
-                            interactive: false
+                        .background(
+                            isActive
+                                ? (colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.88))
+                                : Color.primary.opacity(0.05),
+                            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                         )
                         .overlay {
-                            if let group {
-                                Capsule()
-                                    .stroke(Color(hex: group.colorHex).opacity(isActive ? 0.65 : 0.3), lineWidth: 1)
-                            }
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(
+                                    group.map { Color(hex: $0.colorHex).opacity(isActive ? 0.65 : 0.35) }
+                                        ?? (isActive ? tabTint.opacity(0.45) : Color.primary.opacity(0.08)),
+                                    lineWidth: isActive ? 1 : 0.5
+                                )
                         }
                         .onTapGesture {
                             model.selectTab(tab)
@@ -762,18 +762,15 @@ struct IPadBrowserShell: View {
                 } label: {
                     Image(systemName: "plus")
                         .font(.caption.weight(.semibold))
-                        .padding(7)
-                        .liquidGlassCircle(
-                            tint: modeTint,
-                            tintOpacity: max(0.08, settings.glassIntensity * 0.7),
-                            interactive: true
-                        )
+                        .frame(width: 28, height: 28)
+                        .background(Color.primary.opacity(0.08), in: Circle())
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
+            .padding(.horizontal, 12)
+            .padding(.top, 5)
+            .padding(.bottom, 2)
         }
         .background(Color.clear)
         .alert("New Tab Group", isPresented: $showingNewGroupAlert) {
@@ -926,7 +923,13 @@ struct IPadBrowserShell: View {
             }
             .padding(10)
         }
-        .background(chromeBg)
+        .background {
+            ZStack {
+                Rectangle().fill(.bar)
+                Rectangle().fill(chromeBg)
+            }
+            .ignoresSafeArea(.container, edges: [.top, .bottom])
+        }
     }
 
     private func sidebarTabRow(tab: BrowserTab, modeTint: Color) -> some View {

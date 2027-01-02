@@ -376,6 +376,65 @@ struct StatusBarGlassBackdrop: View {
     }
 }
 
+/// Full-width Safari-style slim Liquid Glass strip integrated into the top status-bar area
+/// when the iPad toolbar collapses on scroll. Lets scrolling webpage content softly blur and glow underneath.
+struct LiquidGlassSlimTopStripBackground: View {
+    var tint: Color
+    var tintOpacity: Double
+    var colorScheme: ColorScheme
+
+    var body: some View {
+        let clampedTint = min(0.28, max(0.04, tintOpacity * 0.85))
+        ZStack(alignment: .bottom) {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                Rectangle()
+                    .fill(.clear)
+                    .glassEffect(.regular.tint(tint.opacity(clampedTint * 1.6)), in: Rectangle())
+            } else {
+                fallbackGlass(clampedTint: clampedTint)
+            }
+            #else
+            fallbackGlass(clampedTint: clampedTint)
+            #endif
+
+            // Subtle inner top specular highlight for crisp glass sheen
+            VStack(spacing: 0) {
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(colorScheme == .dark ? 0.16 : 0.34),
+                        Color.clear
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 6)
+                Spacer(minLength: 0)
+            }
+            .allowsHitTesting(false)
+
+            // Crisp 0.5pt bottom hairline divider
+            Rectangle()
+                .fill(colorScheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.12))
+                .frame(height: 0.5)
+        }
+    }
+
+    private func fallbackGlass(clampedTint: Double) -> some View {
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            LinearGradient(
+                colors: [
+                    tint.opacity(clampedTint * 1.15),
+                    tint.opacity(clampedTint * 0.55)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        }
+    }
+}
+
 /// Full-width edge-to-edge Liquid Glass chrome backdrop tinted with the active theme color.
 /// Replaces flat dark/black boxes behind the status bar and toolbars so the live webpage refracts cleanly underneath.
 struct LiquidGlassBarBackground: View {
